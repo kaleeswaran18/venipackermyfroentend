@@ -802,6 +802,30 @@ function EmployeeAttendance() {
       employee.details?.[dayKey] ||
       createEmptyDetails();
 
+    // Get history only for this employee and attendance date.
+    const targetDate = getDateOnly(date).getTime();
+
+    const history = (
+      currentWeekAttendance?.dailyDateHistory || []
+    )
+      .filter((item) => {
+        const sameEmployee =
+          String(getIdValue(item.employeeId)) ===
+          String(employee.id);
+
+        const sameDate =
+          item.attendanceDate &&
+          getDateOnly(item.attendanceDate).getTime() ===
+          targetDate;
+
+        return sameEmployee && sameDate;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.changedAt).getTime() -
+          new Date(a.changedAt).getTime()
+      );
+
     setSelectedDetails({
       employee,
       date,
@@ -810,6 +834,7 @@ function EmployeeAttendance() {
         employee.attendance[dayKey] ||
         "Pending",
       details,
+      history,
     });
   };
 
@@ -1565,28 +1590,55 @@ function EmployeeAttendance() {
                               const status =
                                 employee.attendance[day.key] || "-";
 
+                              const attendanceDate =
+                                weekDates[
+                                  WEEK_DAYS.findIndex(
+                                    (item) => item.key === day.key
+                                  )
+                                ];
+
+                              const canEditDate =
+                                getDateOnly(attendanceDate).getTime() <=
+                                getDateOnly(new Date()).getTime();
+
                               return (
                                 <td key={day.key}>
-                                  <button
-                                    type="button"
-                                    className={`attendance-status ${
-                                      STATUS_CLASS[status] || ""
-                                    }`}
-                                    onClick={() =>
-                                      openDetails(
-                                        employee,
-                                        weekDates[
-                                          WEEK_DAYS.findIndex(
-                                            (item) => item.key === day.key
+                                  <div className="attendance-day-actions">
+                                    <button
+                                      type="button"
+                                      className={`attendance-status ${
+                                        STATUS_CLASS[status] || ""
+                                      }`}
+                                      onClick={() =>
+                                        openDetails(
+                                          employee,
+                                          attendanceDate,
+                                          day.key
+                                        )
+                                      }
+                                    >
+                                      <span className="status-dot" />
+                                      {status}
+                                    </button>
+
+                                    {canEditDate && (
+                                      <button
+                                        type="button"
+                                        className="view-attendance-btn"
+                                        title={`Edit attendance for ${formatDate(attendanceDate)}`}
+                                        onClick={() =>
+                                          openEdit(
+                                            employee,
+                                            attendanceDate,
+                                            day.key
                                           )
-                                        ],
-                                        day.key
-                                      )
-                                    }
-                                  >
-                                    <span className="status-dot" />
-                                    {status}
-                                  </button>
+                                        }
+                                      >
+                                        <Pencil size={14} />
+                                        Edit
+                                      </button>
+                                    )}
+                                  </div>
                                 </td>
                               );
                             })
@@ -2069,6 +2121,121 @@ function EmployeeAttendance() {
                     "-"
                   }
                 </strong>
+              </div>
+
+
+              {/* DAILY DATE HISTORY */}
+
+              <div className="attendance-history-section attendance-full-width">
+                <div className="attendance-history-heading">
+                  <h3>Attendance History</h3>
+                  <span>
+                    {selectedDetails.history?.length || 0} Records
+                  </span>
+                </div>
+
+                {selectedDetails.history?.length > 0 ? (
+                  <div className="attendance-history-list">
+                    {selectedDetails.history.map((historyItem, index) => {
+                      const changedBy =
+                        historyItem.changedBy &&
+                        typeof historyItem.changedBy === "object"
+                          ? (
+                              historyItem.changedBy.name ||
+                              historyItem.changedBy.username ||
+                              historyItem.changedBy.userName ||
+                              getIdValue(historyItem.changedBy)
+                            )
+                          : historyItem.changedBy || "-";
+
+                      return (
+                        <div
+                          className="attendance-history-card"
+                          key={`${historyItem._id || historyItem.changedAt}-${index}`}
+                        >
+                          <div className="attendance-history-card-header">
+                            <strong
+                              className={`attendance-history-action ${
+                                historyItem.action === "CREATE"
+                                  ? "create"
+                                  : "update"
+                              }`}
+                            >
+                              {historyItem.action}
+                            </strong>
+
+                            <span>
+                              {historyItem.changedAt
+                                ? new Date(historyItem.changedAt).toLocaleString(
+                                    "en-IN",
+                                    {
+                                      day: "2-digit",
+                                      month: "short",
+                                      year: "numeric",
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    }
+                                  )
+                                : "-"}
+                            </span>
+                          </div>
+
+                          <div className="attendance-history-meta">
+                            <span>
+                              Attendance Date:{" "}
+                              {historyItem.attendanceDate
+                                ? formatDate(historyItem.attendanceDate)
+                                : "-"}
+                            </span>
+                            <span>Changed By: {changedBy}</span>
+                          </div>
+
+                          {historyItem.changes?.length > 0 && (
+                            <div className="attendance-history-changes">
+                              {historyItem.changes.map((change, changeIndex) => (
+                                <div
+                                  className="attendance-history-change"
+                                  key={`${change.field}-${changeIndex}`}
+                                >
+                                  <strong>
+                                    {String(change.field || "")
+                                      .replace(/([A-Z])/g, " $1")
+                                      .replace(/^./, (value) => value.toUpperCase())}
+                                  </strong>
+
+                                  <div>
+                                    <span>
+                                      Old:{" "}
+                                      {change.oldValue === null ||
+                                      change.oldValue === undefined
+                                        ? "-"
+                                        : typeof change.oldValue === "object"
+                                          ? JSON.stringify(change.oldValue)
+                                          : String(change.oldValue)}
+                                    </span>
+                                    <span>
+                                      New:{" "}
+                                      {change.newValue === null ||
+                                      change.newValue === undefined
+                                        ? "-"
+                                        : typeof change.newValue === "object"
+                                          ? JSON.stringify(change.newValue)
+                                          : String(change.newValue)}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="attendance-history-empty">
+                    No history available for this attendance date.
+                  </p>
+                )}
               </div>
 
 
