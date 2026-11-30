@@ -421,29 +421,19 @@ function EmployeeAttendance() {
     const targetStart =
       getDateOnly(weekStart).getTime();
 
-    const targetEnd =
-      getDateOnly(weekEnd).getTime();
+    return attendanceWeeks.find((item) => {
+      const itemStart = getDateOnly(
+        item.weekStartDate
+      ).getTime();
 
-    return attendanceWeeks.find(
-      (item) => {
-        const itemStart = getDateOnly(
-          item.weekStartDate
-        ).getTime();
-
-        const itemEnd = getDateOnly(
-          item.weekEndDate
-        ).getTime();
-
-        return (
-          itemStart === targetStart &&
-          itemEnd === targetEnd
-        );
-      }
-    );
+      // Match using weekStartDate only.
+      // weekEndDate may shift to the next calendar day
+      // when UTC timestamps are normalized to local time.
+      return itemStart === targetStart;
+    });
   }, [
     attendanceWeeks,
     weekStart,
-    weekEnd,
   ]);
 
 
