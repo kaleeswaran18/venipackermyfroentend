@@ -1597,13 +1597,31 @@ function EmployeeAttendance() {
                                   )
                                 ];
 
+                              const attendanceDayTime = new Date(
+                                attendanceDate
+                              ).setHours(0, 0, 0, 0);
+                              const todayDayTime = new Date().setHours(
+                                0,
+                                0,
+                                0,
+                                0
+                              );
+                              // Allow editing only for previous dates and today.
                               const canEditDate =
-                                getDateOnly(attendanceDate).getTime() <=
-                                getDateOnly(new Date()).getTime();
+                                Number.isFinite(attendanceDayTime) &&
+                                attendanceDayTime <= todayDayTime;
 
                               return (
                                 <td key={day.key}>
-                                  <div className="attendance-day-actions">
+                                  <div
+                                    className="attendance-day-actions"
+                                    style={{
+                                      display: "flex",
+                                      flexDirection: "column",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                    }}
+                                  >
                                     <button
                                       type="button"
                                       className={`attendance-status ${
@@ -1625,6 +1643,14 @@ function EmployeeAttendance() {
                                       <button
                                         type="button"
                                         className="view-attendance-btn"
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          justifyContent: "center",
+                                          gap: "5px",
+                                          visibility: "visible",
+                                          opacity: 1,
+                                        }}
                                         title={`Edit attendance for ${formatDate(attendanceDate)}`}
                                         onClick={() =>
                                           openEdit(
