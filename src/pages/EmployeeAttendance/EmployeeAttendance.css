@@ -2558,31 +2558,33 @@
   }
 }
 
-/* Attendance History - Inner Scroll Only */
+/* =========================================================
+   ATTENDANCE DETAILS - OVERALL MODAL SCROLL
+========================================================= */
 
-.attendance-history-list {
-  max-height: 280px;
+.attendance-details-modal:not(.attendance-edit-modal) {
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.attendance-details-modal:not(.attendance-edit-modal)
+  .attendance-details-header {
+  flex-shrink: 0;
+}
+
+.attendance-details-modal:not(.attendance-edit-modal)
+  .attendance-details-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 8px;
-  scrollbar-width: thin;
-  scrollbar-color: #94a3b8 #f1f5f9;
 }
 
-.attendance-history-list::-webkit-scrollbar {
-  width: 7px;
-}
-
-.attendance-history-list::-webkit-scrollbar-track {
-  background: #f1f5f9;
-  border-radius: 10px;
-}
-
-.attendance-history-list::-webkit-scrollbar-thumb {
-  background: #94a3b8;
-  border-radius: 10px;
-}
-
-.attendance-history-list::-webkit-scrollbar-thumb:hover {
-  background: #64748b;
+/* Remove History Inner Scroll */
+.attendance-history-list {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
 }
