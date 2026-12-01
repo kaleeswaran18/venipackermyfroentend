@@ -417,24 +417,26 @@ function EmployeeAttendance() {
      FIND WEEKLY ATTENDANCE DOCUMENT
   ========================================================= */
 
-  const currentWeekAttendance = useMemo(() => {
-    const targetStart =
-      getDateOnly(weekStart).getTime();
+const currentWeekAttendance = useMemo(() => {
+  const targetStart =
+    getDateOnly(weekStart).getTime();
 
-    return attendanceWeeks.find((item) => {
-      const itemStart = getDateOnly(
-        item.weekStartDate
-      ).getTime();
+  return attendanceWeeks.find((item) => {
+    const [year, month, day] =
+      item.weekStartDate.split("-").map(Number);
 
-      // Match using weekStartDate only.
-      // weekEndDate may shift to the next calendar day
-      // when UTC timestamps are normalized to local time.
-      return itemStart === targetStart;
-    });
-  }, [
-    attendanceWeeks,
-    weekStart,
-  ]);
+    const itemStart = new Date(
+      year,
+      month - 1,
+      day
+    ).getTime();
+
+    return itemStart === targetStart;
+  });
+}, [
+  attendanceWeeks,
+  weekStart,
+]);
 
 
   /* =========================================================
