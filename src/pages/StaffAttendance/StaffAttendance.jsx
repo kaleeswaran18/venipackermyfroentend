@@ -146,7 +146,8 @@ function StaffAttendance() {
   const selectedYear = selectedDateObject.getFullYear();
 
   const isToday = selectedDate === todayKey;
-  const isEditable = isToday;
+  const isUpcoming = selectedDate > todayKey;
+  const isEditable = !isUpcoming;
 
   const selectedStaff = staffList.find(
     (staff) => staff._id === selectedStaffId
@@ -529,8 +530,8 @@ console.log(
       return;
     }
 
-    if (!isToday) {
-      showToast("error", "Only today's attendance can be updated.");
+    if (isUpcoming) {
+      showToast("error", "Upcoming attendance cannot be updated.");
       return;
     }
 
@@ -1015,7 +1016,7 @@ console.log("FINAL API PAYLOAD:", payload.advances);
             <div className="attendance-date-legend">
               <span>
                 <i className="legend-dot past"></i>
-                Past – View only
+                Past – Editable
               </span>
 
               <span>
@@ -1044,9 +1045,11 @@ console.log("FINAL API PAYLOAD:", payload.advances);
               </h2>
 
               <p>
-                {isToday
-                  ? "You can update today's attendance."
-                  : "Past attendance is available in view-only mode."}
+                {isUpcoming
+                  ? "Upcoming attendance is disabled."
+                  : isToday
+                    ? "You can update today's attendance."
+                    : "You can view and update past attendance."}
               </p>
             </div>
 
