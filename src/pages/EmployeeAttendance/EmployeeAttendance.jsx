@@ -68,7 +68,7 @@ const STATUS_CLASS = {
 ========================================================= */
 
 function formatDate(date) {
-  return new Date(date).toLocaleDateString("en-GB", {
+  return getDateOnly(date).toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -76,11 +76,28 @@ function formatDate(date) {
 }
 
 function getDateOnly(date) {
+  // Handle YYYY-MM-DD strings as local calendar dates.
+  // Also supports existing ISO Date values from older records.
+  if (
+    typeof date === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date)
+  ) {
+    const [year, month, day] = date.split("-").map(Number);
+    return new Date(year, month - 1, day);
+  }
+
   const result = new Date(date);
-
   result.setHours(0, 0, 0, 0);
-
   return result;
+}
+
+function formatDateKey(date) {
+  const value = getDateOnly(date);
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
 function getSunday(date) {
@@ -106,7 +123,7 @@ function getWeekDates(startDate) {
 }
 
 function getDayKey(date) {
-  return WEEK_DAYS[new Date(date).getDay()].key;
+  return WEEK_DAYS[getDateOnly(date).getDay()].key;
 }
 
 function formatTimeForInput(date) {
@@ -935,8 +952,7 @@ const currentWeekAttendance = useMemo(() => {
     } = editingAttendance;
 
     return {
-      date:
-        new Date(date).toISOString(),
+      date: formatDateKey(date),
 
       status,
 
@@ -1030,10 +1046,7 @@ const currentWeekAttendance = useMemo(() => {
     }
 
     const payload = {
-      date:
-        new Date(
-          editingAttendance.date
-        ).toISOString(),
+      date: formatDateKey(editingAttendance.date),
 
       locations: [
         {
@@ -1083,10 +1096,7 @@ const currentWeekAttendance = useMemo(() => {
       employeeId:
         editingAttendance.employeeId,
 
-      date:
-        new Date(
-          editingAttendance.date
-        ).toISOString(),
+      date: formatDateKey(editingAttendance.date),
 
       day:
         dailyAttendance,
