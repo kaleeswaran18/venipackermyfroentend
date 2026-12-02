@@ -476,6 +476,13 @@ const OpeningStock = () => {
     activeTab === "items" &&
     selectedCategoryName === "newitem";
 
+  // Edit mode uses currentStock for Used Items, Nails and Consumables.
+  const isCurrentStockEdit =
+    Boolean(editingId) &&
+    (isUsedItem ||
+      activeTab === "nails" ||
+      activeTab === "consumables");
+
   const selectedLocationName =
     getOptionName(
       locations.find(
@@ -576,15 +583,24 @@ const OpeningStock = () => {
   };
 
   const handleEdit = (stock) => {
+    const stockCategory = String(stock.category || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\\s+/g, "");
+
+    const useCurrentStock =
+      activeTab === "nails" ||
+      activeTab === "consumables" ||
+      (activeTab === "items" && stockCategory === "useditem");
+
     setFormData({
       category: stock.categoryId || "",
       name: stock.referenceId || "",
 
       quantity:
-        stock.quantity !== undefined &&
-        stock.quantity !== null
-          ? String(stock.quantity)
-          : "",
+        useCurrentStock
+          ? String(stock.currentStock ?? "")
+          : String(stock.quantity ?? ""),
 
       unit: stock.unit || "kg",
 
@@ -674,8 +690,10 @@ const OpeningStock = () => {
       ) {
         showToast(
           "error",
-          "Opening Stock Required",
-          "Please enter a valid opening stock quantity."
+          isCurrentStockEdit ? "Current Stock Required" : "Opening Stock Required",
+          isCurrentStockEdit
+            ? "Please enter a valid current stock quantity."
+            : "Please enter a valid opening stock quantity."
         );
 
         return;
@@ -717,6 +735,27 @@ const OpeningStock = () => {
       }
     }
 
+    if (
+      editingId &&
+      (activeTab === "nails" || activeTab === "consumables")
+    ) {
+      const currentStock = String(formData.quantity).trim();
+      const currentStockNumber = Number(formData.quantity);
+
+      if (
+        currentStock === "" ||
+        Number.isNaN(currentStockNumber) ||
+        currentStockNumber < 0
+      ) {
+        showToast(
+          "error",
+          "Current Stock Required",
+          "Please enter a valid current stock quantity."
+        );
+        return;
+      }
+    }
+
     const type =
       TAB_TO_TYPE[activeTab];
 
@@ -738,8 +777,11 @@ const OpeningStock = () => {
        */
 
       if (isUsedItem) {
-        payload.quantity =
-          Number(formData.quantity);
+        if (editingId) {
+          payload.currentStock = Number(formData.quantity);
+        } else {
+          payload.quantity = Number(formData.quantity);
+        }
 
         payload.unit =
           formData.unit;
@@ -776,8 +818,11 @@ const OpeningStock = () => {
       activeTab === "nails" ||
       activeTab === "consumables"
     ) {
-      payload.quantity =
-        Number(formData.quantity);
+      if (editingId) {
+        payload.currentStock = Number(formData.quantity);
+      } else {
+        payload.quantity = Number(formData.quantity);
+      }
 
       payload.unit =
         formData.unit;
@@ -1738,7 +1783,7 @@ const OpeningStock = () => {
                     <>
                       <div className="form-group">
                         <label htmlFor="stock-quantity">
-                          Opening Stock{" "}
+                          {isCurrentStockEdit ? "Current Stock" : "Opening Stock"}{" "}
                           <span>*</span>
                         </label>
 
@@ -1753,7 +1798,11 @@ const OpeningStock = () => {
                           onChange={
                             handleChange
                           }
-                          placeholder="Enter opening stock"
+                          placeholder={
+                            isCurrentStockEdit
+                              ? "Enter current stock"
+                              : "Enter opening stock"
+                          }
                         />
                       </div>
 
@@ -1848,7 +1897,7 @@ const OpeningStock = () => {
                     <>
                       <div className="form-group">
                         <label htmlFor="stock-quantity">
-                          Opening Stock{" "}
+                          {isCurrentStockEdit ? "Current Stock" : "Opening Stock"}{" "}
                           <span>*</span>
                         </label>
 
@@ -1863,7 +1912,11 @@ const OpeningStock = () => {
                           onChange={
                             handleChange
                           }
-                          placeholder="Enter opening stock"
+                          placeholder={
+                            isCurrentStockEdit
+                              ? "Enter current stock"
+                              : "Enter opening stock"
+                          }
                         />
                       </div>
 
@@ -1916,7 +1969,9 @@ const OpeningStock = () => {
                     className="save-opening-stock-btn"
                   >
                     {editingId
-                      ? "Update Opening Stock"
+                      ? isCurrentStockEdit
+                        ? "Update Current Stock"
+                        : "Update Opening Stock"
                       : "Save Opening Stock"}
                   </button>
                 </div>
