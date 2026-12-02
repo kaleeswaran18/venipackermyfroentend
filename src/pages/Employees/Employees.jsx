@@ -1,9 +1,9 @@
-
 import { useEffect, useState } from "react";
 import {
   Plus,
   Pencil,
   Trash2,
+  Eye,
   X,
   CheckCircle,
   AlertCircle,
@@ -19,6 +19,23 @@ import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 
 import "./Employees.css";
+
+// =========================================================
+// WAGE HISTORY TABLE STYLES
+// =========================================================
+
+const historyThStyle = {
+  padding: "8px",
+  borderBottom: "2px solid #e2e8f0",
+  textAlign: "left",
+  fontSize: "13px",
+  color: "#475569",
+};
+
+const historyTdStyle = {
+  padding: "8px",
+  borderBottom: "1px solid #f1f5f9",
+};
 
 function Employees() {
   // =========================================================
@@ -76,6 +93,15 @@ function Employees() {
     show: false,
     id: null,
     name: "",
+  });
+
+  // =========================================================
+  // WAGE HISTORY MODAL
+  // =========================================================
+
+  const [historyModal, setHistoryModal] = useState({
+    show: false,
+    employee: null,
   });
 
   // =========================================================
@@ -485,6 +511,57 @@ function Employees() {
           "Failed to delete employee."
       );
     }
+  };
+
+  // =========================================================
+  // WAGE HISTORY
+  // =========================================================
+
+  const openHistoryModal = (employee) => {
+    setHistoryModal({
+      show: true,
+      employee,
+    });
+  };
+
+  const closeHistoryModal = () => {
+    setHistoryModal({
+      show: false,
+      employee: null,
+    });
+  };
+
+  // Pazhaya employees-ku history empty-na,
+  // current wage-ai joiningDate-oda kaattum
+  const getWageHistoryRows = (employee) => {
+    if (!employee) return [];
+
+    const history = employee.wageHistory?.length
+      ? [...employee.wageHistory]
+      : [
+          {
+            wage: employee.dailyWage,
+            effectiveFrom: employee.joiningDate,
+          },
+        ];
+
+    const sorted = history.sort(
+      (a, b) =>
+        new Date(a.effectiveFrom) -
+        new Date(b.effectiveFrom)
+    );
+
+    return sorted
+      .map((entry, index) => ({
+        ...entry,
+        change:
+          index === 0
+            ? null
+            : entry.wage -
+              sorted[index - 1].wage,
+        isCurrent: index === sorted.length - 1,
+      }))
+      .reverse(); // latest mela
   };
 
   // =========================================================
@@ -958,6 +1035,23 @@ function Employees() {
 
                             <div className="employee-action-buttons">
 
+                              {/* VIEW WAGE HISTORY */}
+
+                              <button
+                                type="button"
+                                className="employee-edit-btn"
+                                onClick={() =>
+                                  openHistoryModal(
+                                    employee
+                                  )
+                                }
+                                title="View Wage History"
+                              >
+                                <Eye
+                                  size={16}
+                                />
+                              </button>
+
                               <button
                                 type="button"
                                 className="employee-edit-btn"
@@ -1123,6 +1217,175 @@ function Employees() {
 
           </div>
 
+        </div>
+      )}
+
+      {/* =====================================================
+          WAGE HISTORY MODAL
+      ===================================================== */}
+
+      {historyModal.show && (
+        <div
+          className="employee-delete-modal-overlay"
+          onClick={closeHistoryModal}
+        >
+          <div
+            className="employee-delete-modal"
+            style={{
+              maxWidth: "560px",
+              width: "92%",
+              textAlign: "left",
+            }}
+            onClick={(event) =>
+              event.stopPropagation()
+            }
+          >
+            {/* HEADER */}
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                marginBottom: "14px",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0 }}>
+                  Wage History
+                </h3>
+
+                <p
+                  style={{
+                    margin: "4px 0 0",
+                    color: "#64748b",
+                  }}
+                >
+                  {historyModal.employee?.name} (
+                  {
+                    historyModal.employee
+                      ?.employeeCode
+                  }
+                  )
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className="close-form-btn"
+                onClick={closeHistoryModal}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* TABLE */}
+
+            <div
+              style={{
+                maxHeight: "320px",
+                overflowY: "auto",
+              }}
+            >
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "14px",
+                }}
+              >
+                <thead>
+                  <tr>
+                    <th style={historyThStyle}>
+                      #
+                    </th>
+
+                    <th style={historyThStyle}>
+                      Daily Wage
+                    </th>
+
+                    <th style={historyThStyle}>
+                      Change
+                    </th>
+
+                    <th style={historyThStyle}>
+                      Effective From
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {getWageHistoryRows(
+                    historyModal.employee
+                  ).map((row, index) => (
+                    <tr key={index}>
+                      <td style={historyTdStyle}>
+                        {index + 1}
+                      </td>
+
+                      <td
+                        style={{
+                          ...historyTdStyle,
+                          fontWeight: 600,
+                        }}
+                      >
+                        ₹
+                        {Number(
+                          row.wage
+                        ).toLocaleString(
+                          "en-IN"
+                        )}
+
+                        {row.isCurrent && (
+                          <span
+                            style={{
+                              marginLeft: "8px",
+                              padding:
+                                "2px 8px",
+                              borderRadius:
+                                "10px",
+                              background:
+                                "#dcfce7",
+                              color: "#166534",
+                              fontSize: "11px",
+                            }}
+                          >
+                            Current
+                          </span>
+                        )}
+                      </td>
+
+                      <td
+                        style={{
+                          ...historyTdStyle,
+                          color:
+                            row.change > 0
+                              ? "#16a34a"
+                              : row.change < 0
+                              ? "#dc2626"
+                              : "#64748b",
+                        }}
+                      >
+                        {row.change === null
+                          ? "Initial"
+                          : `${
+                              row.change > 0
+                                ? "+"
+                                : ""
+                            }₹${row.change}`}
+                      </td>
+
+                      <td style={historyTdStyle}>
+                        {formatDate(
+                          row.effectiveFrom
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>
