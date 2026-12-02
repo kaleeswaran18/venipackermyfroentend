@@ -753,15 +753,16 @@ function EmployeeSalary() {
   };
 
   // =======================================================
-  // EMPLOYEE FILTER OPTIONS
+  // EMPLOYEE FILTER OPTIONS (ALL EMPLOYEES FROM /employees)
   // =======================================================
 
-  const employeeFilterOptions =
-    employeesWithAttendance.filter(
+  const employeeFilterOptions = useMemo(() => {
+    return employeeMaster.filter(
       (employee) =>
         location === "all" ||
-        employee.locationId === location
+        getId(employee.permanentLocationId) === location
     );
+  }, [employeeMaster, location]);
 
   // =======================================================
   // RENDER
@@ -941,18 +942,21 @@ function EmployeeSalary() {
                     </option>
 
                     {employeeFilterOptions.map(
-                      (employee) => (
-                        <option
-                          key={
-                            employee.employeeObjectId
-                          }
-                          value={
-                            employee.employeeObjectId
-                          }
-                        >
-                          {employee.name}
-                        </option>
-                      )
+                      (employee) => {
+                        const empId = getId(
+                          employee._id ||
+                            employee.id
+                        );
+
+                        return (
+                          <option
+                            key={empId}
+                            value={empId}
+                          >
+                            {employee.name}
+                          </option>
+                        );
+                      }
                     )}
 
                   </select>
