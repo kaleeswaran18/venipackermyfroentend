@@ -35,6 +35,7 @@ function PurchaseList() {
   const [items, setItems] = useState([]);
   const [nails, setNails] = useState([]);
   const [consumables, setConsumables] = useState([]);
+  const [locations, setLocations] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,14 +54,21 @@ function PurchaseList() {
       setLoading(true);
       setError("");
 
-      const [purchaseResponse, itemsResponse, nailsResponse, consumablesResponse] =
-        await Promise.all([
-          api.get("/purchases"),
-          api.get("/items"),
-          api.get("/nails"),
-          api.get("/consumables"),
-        ]);
+      const [
+        purchaseResponse,
+        itemsResponse,
+        nailsResponse,
+        consumablesResponse,
+        locationsResponse,
+      ] = await Promise.all([
+        api.get("/purchases"),
+        api.get("/items"),
+        api.get("/nails"),
+        api.get("/consumables"),
+        api.get("/locations"),
+      ]);
 
+      setLocations(locationsResponse.data?.data || []);
       setPurchases(purchaseResponse.data?.data || []);
       setItems(itemsResponse.data?.data || []);
       setNails(nailsResponse.data?.data || []);
@@ -97,14 +105,13 @@ function PurchaseList() {
   // FILTER OPTIONS (data-la irundhu automatic)
   // =====================================================
 
+  // /locations API-la irundhu varum
   const locationOptions = useMemo(() => {
-    const set = new Set();
-    purchases.forEach((p) => {
-      const name = getName(p.location, "");
-      if (name) set.add(name);
-    });
-    return [...set].sort();
-  }, [purchases]);
+    const names = locations
+      .map((loc) => getName(loc, ""))
+      .filter(Boolean);
+    return [...new Set(names)].sort();
+  }, [locations]);
 
   const supplierOptions = useMemo(() => {
     const set = new Set();
