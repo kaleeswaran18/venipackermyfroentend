@@ -13,7 +13,10 @@ import {
   HandCoins,
   X,
   Check,
+  Download,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -765,6 +768,149 @@ function EmployeeSalary() {
   }, [employeeMaster, location]);
 
   // =======================================================
+  // DOWNLOAD PDF (BASED ON LOCATION + EMPLOYEE FILTER)
+  // =======================================================
+
+  const handleDownloadPDF = () => {
+    if (filteredEmployees.length === 0) {
+      alert("No records to export.");
+      return;
+    }
+
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "pt",
+      format: "a4",
+    });
+
+    const locationLabel =
+      location === "all"
+        ? "All Locations"
+        : getLocationName(location);
+
+    const employeeLabel =
+      employeeId === "all"
+        ? "All Employees"
+        : employeeMaster.find(
+            (item) =>
+              getId(item._id || item.id) === employeeId
+          )?.name || "-";
+
+    const weekLabel = `${formatDate(weekStart)} - ${formatDate(weekEnd)}`;
+
+    // Title
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text("Employee Weekly Salary Report", 40, 40);
+
+    // Filter details
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Week: ${weekLabel}`, 40, 60);
+    doc.text(`Location: ${locationLabel}`, 40, 75);
+    doc.text(`Employee: ${employeeLabel}`, 40, 90);
+
+    // Table rows
+    const rows = filteredEmployees.map((employee, index) => [
+      index + 1,
+      employee.name,
+      employee.id,
+      employee.workingDays,
+      employee.halfDays,
+      employee.leaveDays,
+      employee.otHours,
+      employee.basicSalary.toLocaleString("en-IN"),
+      employee.otAmount.toLocaleString("en-IN"),
+      employee.advance.toLocaleString("en-IN"),
+      employee.finalPayable.toLocaleString("en-IN"),
+      employee.paymentStatus,
+    ]);
+
+    // Totals
+    const totals = filteredEmployees.reduce(
+      (result, employee) => {
+        result.workingDays += employee.workingDays;
+        result.halfDays += employee.halfDays;
+        result.leaveDays += employee.leaveDays;
+        result.otHours += employee.otHours;
+        result.basicSalary += employee.basicSalary;
+        result.otAmount += employee.otAmount;
+        result.advance += employee.advance;
+        result.finalPayable += employee.finalPayable;
+        return result;
+      },
+      {
+        workingDays: 0,
+        halfDays: 0,
+        leaveDays: 0,
+        otHours: 0,
+        basicSalary: 0,
+        otAmount: 0,
+        advance: 0,
+        finalPayable: 0,
+      }
+    );
+
+    autoTable(doc, {
+      startY: 105,
+      head: [
+        [
+          "#",
+          "Employee",
+          "Emp ID",
+          "Working Days",
+          "Half Days",
+          "Leave Days",
+          "OT Hours",
+          "Basic (Rs.)",
+          "OT Amount (Rs.)",
+          "Advance (Rs.)",
+          "Final Payable (Rs.)",
+          "Status",
+        ],
+      ],
+      body: rows,
+      foot: [
+        [
+          "",
+          "Total",
+          "",
+          totals.workingDays,
+          totals.halfDays,
+          totals.leaveDays,
+          totals.otHours,
+          totals.basicSalary.toLocaleString("en-IN"),
+          totals.otAmount.toLocaleString("en-IN"),
+          totals.advance.toLocaleString("en-IN"),
+          totals.finalPayable.toLocaleString("en-IN"),
+          "",
+        ],
+      ],
+      theme: "grid",
+      styles: { fontSize: 9, cellPadding: 5 },
+      headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+      footStyles: {
+        fillColor: [241, 245, 249],
+        textColor: 20,
+        fontStyle: "bold",
+      },
+      showFoot: "lastPage",
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.text(
+          `Page ${data.pageNumber}`,
+          doc.internal.pageSize.getWidth() - 70,
+          doc.internal.pageSize.getHeight() - 20
+        );
+      },
+    });
+
+    const fileName = `employee-salary_${getDateKey(weekStart)}_to_${getDateKey(weekEnd)}.pdf`;
+
+    doc.save(fileName);
+  };
+
+  // =======================================================
   // RENDER
   // =======================================================
 
@@ -986,6 +1132,20 @@ function EmployeeSalary() {
                 />
 
                 Refresh
+              </button>
+
+              {/* Download PDF */}
+
+              <button
+                type="button"
+                className="salary-pdf-btn"
+                onClick={handleDownloadPDF}
+                title="Download PDF"
+                disabled={loading || filteredEmployees.length === 0}
+              >
+                <Download size={19} />
+
+                Download PDF
               </button>
 
             </div>
