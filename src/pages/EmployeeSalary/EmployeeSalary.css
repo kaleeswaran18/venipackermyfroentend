@@ -1550,3 +1550,21 @@
     flex: 1;
   }
 }
+.salary-pdf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.salary-pdf-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
