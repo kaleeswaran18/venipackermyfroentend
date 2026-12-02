@@ -15,7 +15,10 @@ import {
   ClipboardList,
   Clock,
   X,
+  Download,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -280,6 +283,8 @@ function DailyUpdate() {
           selectedLocationId={selectedLocationId}
           historyData={historyData}
           userNameMap={userNameMap}
+          locationName={selectedLocationName}
+          dateLabel={formattedDate}
         />
       )}
 
@@ -319,7 +324,7 @@ function DailyUpdate() {
 /* SHARED UI                                                  */
 /* ========================================================= */
 
-function CardHeader({ tone, Icon, title, subtitle }) {
+function CardHeader({ tone, Icon, title, subtitle, action }) {
   return (
     <div className="activity-card-header">
       <div className="section-icon">
@@ -330,6 +335,8 @@ function CardHeader({ tone, Icon, title, subtitle }) {
         <h2>{title}</h2>
         <p>{subtitle}</p>
       </div>
+
+      {action && <div style={{ marginLeft: "auto" }}>{action}</div>}
     </div>
   );
 }
@@ -518,7 +525,13 @@ function EntryModal({ title, subtitle, fields, initialValues, onClose, onSubmit 
 /* ATTENDANCE                                                 */
 /* ========================================================= */
 
-function AttendanceSection({ historyData, selectedLocationId, userNameMap }) {
+function AttendanceSection({
+  historyData,
+  selectedLocationId,
+  userNameMap,
+  locationName,
+  dateLabel,
+}) {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [attendanceLoading, setAttendanceLoading] = useState(true);
   const [attendanceError, setAttendanceError] = useState("");
@@ -616,6 +629,67 @@ function AttendanceSection({ historyData, selectedLocationId, userNameMap }) {
     selectedLocationId
   );
 
+  // =====================================================
+  // DOWNLOAD PDF (date + location: working / leave / permission)
+  // =====================================================
+
+  const handleDownloadPDF = () => {
+    const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+    const pageHeight = doc.internal.pageSize.getHeight();
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.text("Today's Attendance", 40, 40);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(`Date: ${dateLabel}`, 40, 60);
+    doc.text(`Location: ${locationName}`, 40, 75);
+
+    const sections = [
+      { title: "Working", list: workingEmployees, color: [21, 128, 61] },
+      { title: "Leave", list: leaveEmployees, color: [180, 83, 9] },
+      { title: "Permission", list: permissionEmployees, color: [37, 99, 235] },
+    ];
+
+    let startY = 100;
+
+    sections.forEach(({ title, list, color }) => {
+      if (startY > pageHeight - 120) {
+        doc.addPage();
+        startY = 40;
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.text(`${title} (${list.length})`, 40, startY);
+
+      autoTable(doc, {
+        startY: startY + 8,
+        head: [["#", "Employee", "Work Category", "Punch In", "Punch Out", "Work Time"]],
+        body:
+          list.length > 0
+            ? list.map((employee, index) => [
+                index + 1,
+                employee.name,
+                employee.workCategory || "-",
+                formatAttendanceTime(employee.punchIn) || "-",
+                formatAttendanceTime(employee.punchOut) || "-",
+                employee.workingHours ?? "-",
+              ])
+            : [[{ content: "No employees", colSpan: 6, styles: { halign: "center" } }]],
+        theme: "grid",
+        styles: { fontSize: 9, cellPadding: 5 },
+        headStyles: { fillColor: color, textColor: 255 },
+      });
+
+      startY = doc.lastAutoTable.finalY + 24;
+    });
+
+    const safeName = `${locationName}_${dateLabel}`.replace(/[^a-zA-Z0-9]+/g, "_");
+    doc.save(`attendance_${safeName}.pdf`);
+  };
+
   return (
     <>
       <section className="activity-card tone-green" style={{ marginBottom: 20 }}>
@@ -623,6 +697,30 @@ function AttendanceSection({ historyData, selectedLocationId, userNameMap }) {
           Icon={Users}
           title="Today's Attendance"
           subtitle="Employees grouped by their actual work location"
+          action={
+            <button
+              type="button"
+              onClick={handleDownloadPDF}
+              disabled={attendanceLoading || !!attendanceError}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                height: 42,
+                padding: "0 16px",
+                border: "none",
+                borderRadius: 10,
+                background: "#15803d",
+                color: "#fff",
+                fontWeight: 600,
+                cursor: "pointer",
+                opacity: attendanceLoading || attendanceError ? 0.5 : 1,
+              }}
+            >
+              <Download size={18} />
+              Download PDF
+            </button>
+          }
         />
 
         {attendanceLoading ? (
