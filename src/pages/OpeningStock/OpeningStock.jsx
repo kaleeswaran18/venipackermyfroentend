@@ -673,10 +673,10 @@ const OpeningStock = () => {
     }
 
     /*
-     * Used Item validation (EDIT only)
+     * Used Item validation
      */
 
-    if (editingId && isUsedItem) {
+    if (isUsedItem) {
       const quantity =
         String(formData.quantity).trim();
 
@@ -690,8 +690,10 @@ const OpeningStock = () => {
       ) {
         showToast(
           "error",
-          "Current Stock Required",
-          "Please enter a valid current stock quantity."
+          isCurrentStockEdit ? "Current Stock Required" : "Opening Stock Required",
+          isCurrentStockEdit
+            ? "Please enter a valid current stock quantity."
+            : "Please enter a valid opening stock quantity."
         );
 
         return;
@@ -709,10 +711,10 @@ const OpeningStock = () => {
     }
 
     /*
-     * New Item validation (EDIT only)
+     * New Item validation
      */
 
-    if (editingId && isNewItem) {
+    if (isNewItem) {
       const cft =
         String(formData.cft).trim();
 
@@ -764,31 +766,10 @@ const OpeningStock = () => {
     };
 
     /*
-     * ==========================================
-     * ADD MODE
-     * Only Category / Name are selected.
-     * Everything else is sent as 0.
-     * ==========================================
+     * Item
      */
 
-    if (!editingId) {
-      if (activeTab === "items") {
-        payload.category = category;
-        payload.cft = 0;
-        payload.cubicMeter = 0;
-      }
-
-      payload.quantity = 0;
-      payload.unit = "kg";
-    }
-
-    /*
-     * ==========================================
-     * EDIT MODE - ITEMS
-     * ==========================================
-     */
-
-    if (editingId && activeTab === "items") {
+    if (activeTab === "items") {
       payload.category = category;
 
       /*
@@ -796,7 +777,11 @@ const OpeningStock = () => {
        */
 
       if (isUsedItem) {
-        payload.currentStock = Number(formData.quantity);
+        if (editingId) {
+          payload.currentStock = Number(formData.quantity);
+        } else {
+          payload.quantity = Number(formData.quantity);
+        }
 
         payload.unit =
           formData.unit;
@@ -823,16 +808,21 @@ const OpeningStock = () => {
 
     /*
      * ==========================================
-     * EDIT MODE - NAILS / CONSUMABLES
+     * NAILS / CONSUMABLES
+     *
+     * NO CHANGE
      * ==========================================
      */
 
     if (
-      editingId &&
-      (activeTab === "nails" ||
-        activeTab === "consumables")
+      activeTab === "nails" ||
+      activeTab === "consumables"
     ) {
-      payload.currentStock = Number(formData.quantity);
+      if (editingId) {
+        payload.currentStock = Number(formData.quantity);
+      } else {
+        payload.quantity = Number(formData.quantity);
+      }
 
       payload.unit =
         formData.unit;
@@ -1787,9 +1777,9 @@ const OpeningStock = () => {
                     </select>
                   </div>
 
-                  {/* USED ITEM  (EDIT ONLY) */}
+                  {/* USED ITEM */}
 
-                  {editingId && isUsedItem && (
+                  {isUsedItem && (
                     <>
                       <div className="form-group">
                         <label htmlFor="stock-quantity">
@@ -1848,9 +1838,9 @@ const OpeningStock = () => {
                     </>
                   )}
 
-                  {/* NEW ITEM  (EDIT ONLY) */}
+                  {/* NEW ITEM */}
 
-                  {editingId && isNewItem && (
+                  {isNewItem && (
                     <>
                       <div className="form-group">
                         <label htmlFor="stock-cft">
@@ -1898,12 +1888,12 @@ const OpeningStock = () => {
                     </>
                   )}
 
-                  {/* NAIL / CONSUMABLE  (EDIT ONLY) */}
+                  {/* NAIL / CONSUMABLE
+                      NO CHANGE */}
 
-                  {editingId &&
-                    (activeTab === "nails" ||
-                      activeTab ===
-                        "consumables") && (
+                  {(activeTab === "nails" ||
+                    activeTab ===
+                      "consumables") && (
                     <>
                       <div className="form-group">
                         <label htmlFor="stock-quantity">
