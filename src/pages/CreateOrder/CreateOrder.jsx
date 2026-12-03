@@ -15,11 +15,13 @@ import {
   RefreshCw,
   CheckCircle,
   AlertCircle,
+  Download,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import api from "../../api/axios";
+import { downloadOrderPdf } from "./orderPdf";
 
 import "./CreateOrder.css";
 
@@ -1213,6 +1215,17 @@ function CreateOrder() {
         "error",
         error?.response?.data?.message || "Failed to delete order."
       );
+    }
+  };
+
+  // DOWNLOAD ORDER PDF
+  const handleDownloadOrder = (order) => {
+    try {
+      downloadOrderPdf(order);
+    } catch (error) {
+      console.error("Order PDF error:", error);
+
+      showToast("error", "Failed to generate the PDF.");
     }
   };
 
@@ -2691,6 +2704,16 @@ function CreateOrder() {
 
                         <td>
                           <div className="order-actions">
+                            <button
+                              type="button"
+                              className="edit-order-btn"
+                              title="Download PDF"
+                              onClick={() => handleDownloadOrder(order)}
+                              style={{ color: "#16a34a" }}
+                            >
+                              <Download size={16} />
+                            </button>
+
                             <button
                               type="button"
                               className="edit-order-btn"

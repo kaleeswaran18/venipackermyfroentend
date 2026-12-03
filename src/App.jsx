@@ -51,127 +51,149 @@ function ProtectedRoute() {
 
 function App() {
   return (
-    <BrowserRouter>
-      <Routes>
+    
 
-        {/* Login */}
-        <Route path="/login" element={<Login />} />
+<BrowserRouter>
+  <Routes>
+    {/* Login */}
+    <Route path="/login" element={<Login />} />
+
+    {/* Protected Routes */}
+    <Route element={<ProtectedRoute />}>
+
+      {/* Dashboard */}
+      <Route path="/dashboard" element={<Dashboard />} />
+
+      {/* Master */}
+      <Route path="/master/enquiry" element={<Enquiry />} />
+      <Route path="/master/dailyprogram" element={<DailyProgram />} />
+      <Route path="/master/createorder" element={<CreateOrder />} />
+      <Route path="/master/property" element={<Property />} />
+      <Route path="/master/VehicleExpense" element={<VehicleExpense />} />
+      <Route path="/master/purchase" element={<Purchase />} />
+      <Route path="/master/purchase/edit/:id" element={<Purchase />} />
+      <Route path="/master/purchase-list" element={<PurchaseList />} />
+      <Route path="/master/tax" element={<Tax />} />
+      <Route path="/master/purchase/:id" element={<PurchaseView />} />
+      <Route path="/master/CustomerDelivery" element={<CustomerDelivery />} />
+
+      <Route path="/master/financeCategory" element={<FinanceCategory />} />
+      <Route path="/master/financeTransaction" element={<FinanceTransaction />} />
+      <Route path="/master/company" element={<Companies />} />
+      <Route path="/master/nailsworker" element={<NailsWorker />} />
+      <Route path="/master/daily-log" element={<DailyLog />} />
+
+      <Route path="/master/contractwork" element={<ContractWork />} />
+
+      <Route path="/daily-history" element={<DailyHistoryPage />} />
+
+      <Route path="/master/daily-update" element={<DailyUpdate />} />
+
+      {/* Employee Management */}
+      <Route
+        path="/employee-management/Attendance"
+        element={<EmployeeAttendance />}
+      />
+
+      <Route
+        path="/employee-management/weeklysalary"
+        element={<EmployeeSalary />}
+      />
+
+      <Route
+        path="/employee-management/employees"
+        element={<Employees />}
+      />
+
+      <Route
+        path="/employee-management/Staff"
+        element={<Staff />}
+      />
+
+      <Route
+        path="/employee-management/StaffAttendance"
+        element={<StaffAttendance />}
+      />
+
+      {/* Custom Fields */}
+      <Route
+        path="/custom-fields/items-categories"
+        element={<ItemsCategories />}
+      />
+
+      <Route
+        path="/custom-fields/items"
+        element={<Items />}
+      />
+
+      <Route
+        path="/custom-fields/nails"
+        element={<Nails />}
+      />
+
+      <Route
+        path="/custom-fields/consumables"
+        element={<Consumables />}
+      />
+
+      <Route
+        path="/custom-fields/finished-materials-categories"
+        element={<FinishedMaterialsCategory />}
+      />
+
+      <Route
+        path="/custom-fields/finished-materials"
+        element={<FinishedMaterials />}
+      />
+
+      <Route
+        path="/custom-fields/finished-materials-field"
+        element={<FinishedMaterialsField />}
+      />
+
+      <Route
+        path="/custom-fields/finished-materials-overallstock"
+        element={<FinishedMaterialsOverallStock />}
+      />
+
+      <Route
+        path="/custom-fields/finished-piece-size"
+        element={<FinishedPieceSize />}
+      />
+
+      <Route
+        path="/custom-fields/locations"
+        element={<Locations />}
+      />
+
+      {/* Master Overall Stock */}
+      <Route
+        path="/master/overall-stock"
+        element={<OverallStock />}
+      />
+
+      {/* Stock */}
+      <Route
+        path="/stock/stocktransfer"
+        element={<StockTransfer />}
+      />
+
+      <Route
+        path="/stock/opening"
+        element={<OpeningStock />}
+      />
+
+    </Route>
+
+    {/* Default */}
+    <Route
+      path="*"
+      element={<Navigate to="/login" replace />}
+    />
+  </Routes>
+</BrowserRouter>
 
 
-        {/* Protected Routes */}
-        <Route element={<ProtectedRoute />}>
-
-          {/* Dashboard */}
-          <Route
-            path="/dashboard"
-            element={<Dashboard />}
-          />
-
-          {/* Master */}
-          <Route
-            path="/master/nails"
-            element={<Nails />}
-          />
-          <Route path="/master/Attendance" element={<EmployeeAttendance />}/>
-     {/* /master/weeklysalary */}
-      <Route path="/master/weeklysalary" element={<EmployeeSalary />}/>
-      <Route path="/master/employees" element={<Employees />}/>
-      {/* /master/enquiry */}
-      <Route path="/master/enquiry" element={<Enquiry />}/>
-       <Route path="/master/dailyprogram" element={<DailyProgram />}/>
-       <Route path="/master/createorder" element={<CreateOrder />}/>
-       <Route path="/master/property" element={<Property />}/>
-       <Route path="/master/VehicleExpense" element={<VehicleExpense />}/>
-       <Route path="/master/purchase" element={<Purchase />}/>
-       <Route path="/master/purchase/edit/:id" element={<Purchase />} />
-       <Route path="/master/purchase-list" element={<PurchaseList />}/>
-       <Route path="/master/tax" element={<Tax />}/>
-       <Route path="/master/purchase/:id" element={<PurchaseView />} />
-       <Route path="/master/CustomerDelivery" element={<CustomerDelivery />}/>
-       <Route path="/master/stocktransfer" element={<StockTransfer />}/>
-        <Route path="/master/financeCategory" element={<FinanceCategory />}/>
-        <Route path="/master/financeTransaction" element={<FinanceTransaction />}/>
-        <Route path="/master/company" element={<Companies />}/>
-        <Route path="/master/nailsworker" element={<NailsWorker />}/>
-        <Route path="/master/daily-log" element={<DailyLog />}/>
-<Route path="/master/contractwork" element={<ContractWork />}/>
-{/* <Route path="/master/purchase/edit/:id" element={<NewPurchase />} /> */}
-       {/* /master/VehicleExpense */}
-       {/* Property */}
-       {/* /master/property */}
-     {/* /master/employees */}
-     {/* /master/dailyprogram */}
-          <Route
-            path="/master/items-categories"
-            element={<ItemsCategories />}
-          />
-          <Route
-  path="/daily-history"
-  element={<DailyHistoryPage/>}
-/>
-          <Route
-            path="/master/daily-update"
-            element={<DailyUpdate />}
-          />
-          <Route path="/master/Staff" element={<Staff />} />
-          <Route path="/master/StaffAttendance" element={<StaffAttendance />} />
-
-          <Route
-            path="/master/locations"
-            element={<Locations />}
-          />
-
-          <Route
-            path="/master/items"
-            element={<Items />}
-          />
-
-          <Route
-            path="/master/consumables"
-            element={<Consumables />}
-          />
-
-          <Route
-            path="/master/finished-materials"
-            element={<FinishedMaterials />}
-          />
-          <Route
-            path="/master/finished-piece-size"
-            element={<FinishedPieceSize />}
-          />
-          <Route
-            path="/master/overall-stock"
-            element={<OverallStock />}
-          />
-          <Route
-            path="/master/finished-materials-categories"
-            element={<FinishedMaterialsCategory />}
-          />
-          <Route
-            path="/master/finished-materials-field"
-            element={<FinishedMaterialsField />}
-          />
-          <Route
-            path="/master/finished-materials-overallstock"
-            element={<FinishedMaterialsOverallStock />}
-          />
-          {/* Stock */}
-          <Route
-            path="/stock/opening"
-            element={<OpeningStock />}
-          />
-
-        </Route>
-
-
-        {/* Default */}
-        <Route
-          path="*"
-          element={<Navigate to="/login" replace />}
-        />
-
-      </Routes>
-    </BrowserRouter>
   );
 }
 

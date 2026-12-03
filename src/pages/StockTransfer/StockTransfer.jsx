@@ -571,7 +571,14 @@ function StockTransfer() {
                           placeholder="Enter quantity"
                           required
                         />
-                        <span>{selectedStock.unit || "Unit"}</span>
+                        <select
+                          aria-label="Transfer unit"
+                          value={form.unit || selectedStock.unit || "kg"}
+                          onChange={(event) => setField("unit", event.target.value)}
+                        >
+                          <option value="kg">Kilogram (kg)</option>
+                          <option value="pcs">Pieces (pcs)</option>
+                        </select>
                       </div>
                     </div>
                   </>
@@ -728,7 +735,17 @@ function StockTransfer() {
                     onChange={(event) => setEditForm((previous) => ({ ...previous, quantity: event.target.value }))}
                     required
                   />
-                  <span>{editForm.unit}</span>
+                  <select
+                    aria-label="Transfer unit"
+                    value={editForm.unit || "kg"}
+                    onChange={(event) => setEditForm((previous) => ({
+                      ...previous,
+                      unit: event.target.value,
+                    }))}
+                  >
+                    <option value="kg">Kilogram (kg)</option>
+                    <option value="pcs">Pieces (pcs)</option>
+                  </select>
                 </div>
               </div>
             )}

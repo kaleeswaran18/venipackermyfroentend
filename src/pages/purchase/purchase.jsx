@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -397,6 +397,13 @@ const getPiecesTotals = (pieceList = []) =>
   );
 
 /* =========================================================
+   TAX CALCULATION
+========================================================= */
+
+const calcTax = (amount, percent) =>
+  ((Number(amount) || 0) * (Number(percent) || 0)) / 100;
+
+/* =========================================================
    PAGE
 ========================================================= */
 
@@ -439,6 +446,49 @@ function NewPurchase() {
     handleReset,
     handleSubmit,
   } = usePurchaseForm(id);
+
+  /* ---------- TAX PERCENTAGE (amount x % => tax amount => total) ---------- */
+
+  const [taxPercent, setTaxPercent] = useState("");
+  const percentTouched = useRef(false);
+
+  const setTaxAmount = (value) =>
+    handleChange({ target: { name: "taxAmount", value } });
+
+  const onAmountChange = (event) => {
+    handleChange(event);
+    const tax = calcTax(event.target.value, taxPercent);
+    setTaxAmount(tax ? tax.toFixed(2) : "");
+  };
+
+  const onTaxPercentChange = (event) => {
+    const value = event.target.value;
+    percentTouched.current = true;
+    setTaxPercent(value);
+    const tax = calcTax(form.amount, value);
+    setTaxAmount(tax ? tax.toFixed(2) : "");
+  };
+
+  // Edit mode: work out the percentage from the saved amount + tax amount
+  useEffect(() => {
+    if (
+      !percentTouched.current &&
+      Number(form.amount) > 0 &&
+      Number(form.taxAmount) > 0
+    ) {
+      setTaxPercent(
+        ((Number(form.taxAmount) / Number(form.amount)) * 100).toFixed(2)
+      );
+    }
+  }, [form.amount, form.taxAmount]);
+
+  const onReset = () => {
+    percentTouched.current = false;
+    setTaxPercent("");
+    handleReset();
+  };
+
+  /* ---------- PIECE TOTALS ---------- */
 
   // Synchronize calculated piece totals with the purchase form payload.
   const syncPieceTotals = (nextPieces) => {
@@ -692,13 +742,14 @@ function NewPurchase() {
                       </Field>
 
                       <Field label="Unit" required>
-                        <input
-                          type="text"
+                        <select
                           name="unit"
                           value={form.unit}
                           onChange={handleChange}
-                          placeholder="e.g. kg"
-                        />
+                        >
+                          <option value="kg">Kilogram (kg)</option>
+                          <option value="pcs">Pieces (pcs)</option>
+                        </select>
                       </Field>
                     </div>
                   )}
@@ -851,6 +902,8 @@ function NewPurchase() {
                   />
                 </Field>
 
+                
+
                 <Field label="Address">
                   <textarea
                     name="supplierAddress"
@@ -867,14 +920,25 @@ function NewPurchase() {
             <div className="purchase-two-col">
               {/* 4. AMOUNT DETAILS */}
               <SectionCard number={4} title="Amount Details">
-                <div className="purchase-grid purchase-grid-3">
+                <div className="purchase-grid purchase-grid-2">
                   <Field label="Amount (₹)" required>
                     <input
                       type="number"
                       name="amount"
                       value={form.amount}
-                      onChange={handleChange}
+                      onChange={onAmountChange}
                       placeholder="e.g. 50000"
+                      min="0"
+                      step="any"
+                    />
+                  </Field>
+
+                  <Field label="Tax Percentage (%)">
+                    <input
+                      type="number"
+                      value={taxPercent}
+                      onChange={onTaxPercentChange}
+                      placeholder="e.g. 18"
                       min="0"
                       step="any"
                     />
@@ -885,10 +949,10 @@ function NewPurchase() {
                       type="number"
                       name="taxAmount"
                       value={form.taxAmount}
-                      onChange={handleChange}
-                      placeholder="e.g. 5000"
-                      min="0"
-                      step="any"
+                      className="readonly"
+                      readOnly
+                      tabIndex={-1}
+                      placeholder="Auto calculated"
                     />
                   </Field>
 
@@ -933,7 +997,7 @@ function NewPurchase() {
                   <button
                     type="button"
                     className="purchase-reset-btn"
-                    onClick={handleReset}
+                    onClick={onReset}
                     disabled={saving}
                   >
                     <RotateCcw size={16} />
