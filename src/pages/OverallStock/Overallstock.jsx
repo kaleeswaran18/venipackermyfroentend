@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarPlus } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
@@ -15,9 +15,12 @@ import { getList } from "./utils";
 import "./Overallstock.css";
 import "./CategoryStock.css";
 
-// "/daily-history/today" returns ONE object ({ data: { _id, date, ... } }),
-// not an array. TodayActivitySection expects a list, so wrap the object.
-const getTodayHistoryList = (response) => {
+// local YYYY-MM-DD (toISOString use pannadheenga, adhu UTC date tharum)
+const getToday = () => new Date().toLocaleDateString("en-CA");
+
+// "/daily-history/today" returns ONE object (or null), not an array.
+// TodayActivitySection expects a list, so wrap the object.
+const getHistoryList = (response) => {
   const data = response?.data?.data ?? response?.data;
 
   if (Array.isArray(data)) return data;
@@ -32,6 +35,9 @@ function OverallStock() {
   const [location, setLocation] = useState("");
   const [company, setCompany] = useState("");
 
+  // NEW: selected date
+  const [selectedDate, setSelectedDate] = useState(getToday());
+
   const [openingStocks, setOpeningStocks] = useState([]);
   const [overallStocks, setOverallStocks] = useState([]);
   const [dailyHistories, setDailyHistories] = useState([]);
@@ -42,23 +48,72 @@ function OverallStock() {
   const [consumablesMaster, setConsumablesMaster] = useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [dataError, setDataError] = useState("");
 
-  // Create Daily History API
+  // ========================================
+  // FETCH DAILY HISTORY FOR SELECTED DATE
+  // ========================================
+
+  const fetchDailyHistory = useCallback(async () => {
+    try {
+      setHistoryLoading(true);
+
+      const response = await api.get("/daily-history/today", {
+        params: { date: selectedDate },
+      });
+
+      setDailyHistories(getHistoryList(response));
+    } catch (error) {
+      console.error("Daily history fetch error:", error);
+      setDailyHistories([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [selectedDate]);
+
+  // date maarum bodhu ellaam history refetch
+  useEffect(() => {
+    fetchDailyHistory();
+  }, [fetchDailyHistory]);
+
+  // ========================================
+  // CREATE DAILY HISTORY (selected date ku)
+  // ========================================
+
   const handleCreateDailyHistory = async () => {
     try {
       setCreating(true);
+    console.log("Creating history for:", selectedDate);
+      await api.post("/daily-history", { date: selectedDate });
 
-      await api.post("/daily-history");
+      // window.location.reload() use pannaa selectedDate reset aagidum,
+      // adhaanala data mattum refetch panrom
+      const [openingStockResponse, overallStockResponse] =
+        await Promise.all([
+          api.get("/opening-stock"),
+          api.get("/finished-material-product-stock"),
+        ]);
 
-      window.location.reload();
+      setOpeningStocks(getList(openingStockResponse));
+      setOverallStocks(getList(overallStockResponse));
+
+      await fetchDailyHistory();
     } catch (error) {
       console.error("Create Daily History error:", error);
 
+      setDataError(
+        error.response?.data?.message || "Failed to create Daily History."
+      );
+    } finally {
       setCreating(false);
     }
   };
+
+  // ========================================
+  // INITIAL DATA (date ku sambandham illadhadhu)
+  // ========================================
 
   useEffect(() => {
     const loadInitialData = async () => {
@@ -71,7 +126,6 @@ function OverallStock() {
           companiesResponse,
           openingStockResponse,
           overallStockResponse,
-          dailyHistoryResponse,
           itemCategoriesResponse,
           itemsResponse,
           nailsResponse,
@@ -81,7 +135,6 @@ function OverallStock() {
           api.get("/finished-materials"),
           api.get("/opening-stock"),
           api.get("/finished-material-product-stock"),
-          api.get("/daily-history/today"),
           api.get("/item-categories"),
           api.get("/items"),
           api.get("/nails"),
@@ -95,7 +148,6 @@ function OverallStock() {
         setCompanies(companyData);
         setOpeningStocks(getList(openingStockResponse));
         setOverallStocks(getList(overallStockResponse));
-        setDailyHistories(getTodayHistoryList(dailyHistoryResponse));
         setItemCategories(getList(itemCategoriesResponse));
         setItemsMaster(getList(itemsResponse));
         setNailsMaster(getList(nailsResponse));
@@ -150,6 +202,9 @@ function OverallStock() {
             company={company}
             onLocationChange={setLocation}
             onCompanyChange={setCompany}
+            selectedDate={selectedDate}
+            onDateChange={setSelectedDate}
+            maxDate={getToday()}
             loading={loading}
           />
 
@@ -183,6 +238,8 @@ function OverallStock() {
             location={location}
             company={company}
             locationName={locationName}
+            selectedDate={selectedDate}
+            historyLoading={historyLoading}
           />
 
           <CurrentStockSection

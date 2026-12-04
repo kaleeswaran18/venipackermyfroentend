@@ -10,11 +10,13 @@ import {
   Clock,
   ChevronLeft,
   ChevronRight,
+  Download,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 
+import { downloadDailyHistoryPdf } from "./dailyHistoryPdf";
 import "./DailyHistoryPage.css";
  import "./DailyHistoryRedesign.css";
 
@@ -32,10 +34,24 @@ const HISTORY_FILTERS = [
 /* HELPERS                                                    */
 /* ========================================================= */
 
-const formatDateKey = (date) => {
-  if (!date) return "";
+const formatDateKey = (value) => {
+  if (!value) return "";
 
-  return new Date(date).toISOString().split("T")[0];
+  // Keep date-only values unchanged to avoid timezone shifting.
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value;
+  }
+
+  // Use the browser's local date instead of UTC (toISOString).
+  // Example: 2026-11-30T18:30:00.000Z becomes 2026-12-01 in India.
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 };
 
 const formatFullDate = (date) => {
@@ -187,6 +203,72 @@ const getValueItems = (data) => {
   return items;
 };
 
+// "2026-12" -> "December 2026"
+const formatMonthLabel = (monthKey) => {
+  const [year, month] = monthKey.split("-").map(Number);
+  return new Date(year, month - 1, 1).toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+  });
+};
+
+const getAttendanceRecords = (weeks, dateKey, locationId) => {
+  const records = [];
+  weeks.forEach((week) => {
+    (week.locations || []).forEach((locationEntry) => {
+      (locationEntry.employees || []).forEach((employee) => {
+        (employee.days || []).forEach((day) => {
+          if (getLocalDateKey(day.date) !== dateKey) return;
+
+          const actualWorkLocationId = getId(day.workLocationId);
+          if (!actualWorkLocationId) return;
+          if (locationId !== "all" && actualWorkLocationId !== locationId) return;
+
+          records.push({
+            ...day,
+            employeeId: employee.employeeId,
+            employeeName: employee.name || employee.employeeName || "Unknown Employee",
+            workLocationId: actualWorkLocationId,
+          });
+        });
+      });
+    });
+  });
+  return records;
+};
+
+const getDeliveryRecords = (deliveries, dateKey, locationId) =>
+  deliveries.filter((delivery) => {
+    if (getLocalDateKey(delivery.actualDeliveryDate) !== dateKey) return false;
+    const assignedLocationId = getId(delivery.orderId?.assignedLocation);
+    if (!assignedLocationId) return false;
+    return locationId === "all" || assignedLocationId === locationId;
+  });
+
+const getValueText = (data) =>
+  getValueItems(data)
+    .map((item) => `${String(item.label).trim()}: ${item.value}`)
+    .join(", ");
+
+const getProductText = (product) =>
+  [
+    `${product.productName || "-"}${product.size ? ` (${product.size})` : ""}`,
+    product.finishedMaterialCategoryName || "",
+    `Rate: ${product.ratePerPiece ?? "-"}, Amount: ${product.amount ?? "-"}`,
+    ...(product.fields || []).map(
+      (field) =>
+        `${field.fieldName}: Ordered ${field.orderedQuantity ?? "-"}, Delivered ${
+          field.deliveredQuantity ?? "-"
+        }, Pending ${field.pendingQuantity ?? "-"}${
+          field.stockDeductedQuantity !== undefined
+            ? `, Stock Deducted ${field.stockDeductedQuantity}`
+            : ""
+        }`
+    ),
+  ]
+    .filter(Boolean)
+    .join("\n");
+
 /* ========================================================= */
 /* SMALL UI PIECES                                            */
 /* ========================================================= */
@@ -288,6 +370,11 @@ function DailyHistoryPage() {
   const [moduleLoading, setModuleLoading] = useState(false);
   const [moduleError, setModuleError] = useState("");
 
+  // Month filter and multiple date selection for PDF
+  const [selectedMonth, setSelectedMonth] = useState("all");
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [pickedDates, setPickedDates] = useState([]);
+
   const stripRef = useRef(null);
 
   // =========================================
@@ -322,7 +409,9 @@ function DailyHistoryPage() {
         setDailyHistories(histories);
 
         if (histories.length > 0) {
-          setSelectedDate(formatDateKey(histories[0].date));
+          const latest = formatDateKey(histories[0].date);
+          setSelectedDate(latest);
+          setSelectedMonth(latest.slice(0, 7));
         }
       } catch (err) {
         console.error("Daily history fetch error:", err);
@@ -403,35 +492,13 @@ function DailyHistoryPage() {
     );
   }, [dailyHistories, selectedDate]);
 
-  const attendanceRecords = useMemo(() => {
-    if (!selectedDate) return [];
-
-    const records = [];
-    attendanceWeeks.forEach((week) => {
-      (week.locations || []).forEach((locationEntry) => {
-        (locationEntry.employees || []).forEach((employee) => {
-          (employee.days || []).forEach((day) => {
-            if (getLocalDateKey(day.date) !== selectedDate) return;
-
-            const actualWorkLocationId = getId(day.workLocationId);
-            if (!actualWorkLocationId) return;
-            if (
-              selectedLocationId !== "all" &&
-              actualWorkLocationId !== selectedLocationId
-            ) return;
-
-            records.push({
-              ...day,
-              employeeId: employee.employeeId,
-              employeeName: employee.name || employee.employeeName || "Unknown Employee",
-              workLocationId: actualWorkLocationId,
-            });
-          });
-        });
-      });
-    });
-    return records;
-  }, [attendanceWeeks, selectedDate, selectedLocationId]);
+  const attendanceRecords = useMemo(
+    () =>
+      selectedDate
+        ? getAttendanceRecords(attendanceWeeks, selectedDate, selectedLocationId)
+        : [],
+    [attendanceWeeks, selectedDate, selectedLocationId]
+  );
 
   const attendanceGroups = useMemo(() => ([
     { status: "Working", records: attendanceRecords.filter((record) => record.status === "Working") },
@@ -441,33 +508,45 @@ function DailyHistoryPage() {
 
   const attendanceCount = attendanceRecords.length;
 
+  // Production and consumption must follow the selected location.
+  // "all" keeps records from every location for the selected date.
   const productionRecords = useMemo(
-    () => selectedHistory?.updates?.filter((update) => update.type === "production") || [],
-    [selectedHistory]
+    () =>
+      (selectedHistory?.updates || []).filter((update) => {
+        if (update.type !== "production") return false;
+        if (selectedLocationId === "all") return true;
+        return getId(update.locationId) === selectedLocationId;
+      }),
+    [selectedHistory, selectedLocationId]
   );
 
   const consumptionRecords = useMemo(
-    () => selectedHistory?.updates?.filter((update) => update.type === "consumption") || [],
-    [selectedHistory]
+    () =>
+      (selectedHistory?.updates || []).filter((update) => {
+        if (update.type !== "consumption") return false;
+        if (selectedLocationId === "all") return true;
+        return getId(update.locationId) === selectedLocationId;
+      }),
+    [selectedHistory, selectedLocationId]
   );
 
-  const deliveryRecords = useMemo(() => {
-    if (!selectedDate) return [];
-
-    return customerDeliveries.filter((delivery) => {
-      if (getLocalDateKey(delivery.actualDeliveryDate) !== selectedDate) return false;
-      const assignedLocationId = getId(delivery.orderId?.assignedLocation);
-      if (!assignedLocationId) return false;
-      return selectedLocationId === "all" || assignedLocationId === selectedLocationId;
-    });
-  }, [customerDeliveries, selectedDate, selectedLocationId]);
+  const deliveryRecords = useMemo(
+    () =>
+      selectedDate
+        ? getDeliveryRecords(customerDeliveries, selectedDate, selectedLocationId)
+        : [],
+    [customerDeliveries, selectedDate, selectedLocationId]
+  );
 
   // Update history: newest first
   const historyEntries = useMemo(() => {
-    return [...(selectedHistory?.updatesHistory || [])].sort(
-      (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)
-    );
-  }, [selectedHistory]);
+    return (selectedHistory?.updatesHistory || [])
+      .filter((entry) =>
+        selectedLocationId === "all" ||
+        getId(entry.locationId) === selectedLocationId
+      )
+      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+  }, [selectedHistory, selectedLocationId]);
 
   const filteredHistory = useMemo(() => {
     if (historyFilter === "all") return historyEntries;
@@ -490,6 +569,170 @@ function DailyHistoryPage() {
       left: direction * 320,
       behavior: "smooth",
     });
+  };
+
+  // =========================================
+  // MONTH FILTER
+  // =========================================
+
+  const monthOptions = [
+    ...new Set(dailyHistories.map((history) => formatDateKey(history.date).slice(0, 7))),
+  ]
+    .sort()
+    .reverse();
+
+  const visibleHistories = dailyHistories.filter(
+    (history) =>
+      selectedMonth === "all" ||
+      formatDateKey(history.date).startsWith(selectedMonth)
+  );
+
+  const handleMonthChange = (month) => {
+    setSelectedMonth(month);
+
+    if (month !== "all" && !selectedDate.startsWith(month)) {
+      const first = dailyHistories.find((history) =>
+        formatDateKey(history.date).startsWith(month)
+      );
+      setSelectedDate(first ? formatDateKey(first.date) : "");
+    }
+
+    stripRef.current?.scrollTo({ left: 0 });
+  };
+
+  // =========================================
+  // DATE SELECTION
+  // =========================================
+
+  const handleDateClick = (key) => {
+    setSelectedDate(key);
+
+    if (multiSelect) {
+      setPickedDates((current) =>
+        current.includes(key)
+          ? current.filter((item) => item !== key)
+          : [...current, key]
+      );
+    }
+  };
+
+  const toggleMultiSelect = () => {
+    setMultiSelect((current) => !current);
+    setPickedDates([]);
+  };
+
+  const selectAllVisible = () => {
+    setPickedDates((current) => [
+      ...new Set([
+        ...current,
+        ...visibleHistories.map((history) => formatDateKey(history.date)),
+      ]),
+    ]);
+  };
+
+  // =========================================
+  // DOWNLOAD PDF
+  // =========================================
+
+  const pdfDates = multiSelect ? pickedDates : selectedDate ? [selectedDate] : [];
+
+  const buildPdfDay = (dateKey) => {
+    const history = dailyHistories.find(
+      (item) => formatDateKey(item.date) === dateKey
+    );
+    const updates = history?.updates || [];
+    const locationOf = (id) =>
+      locations.find((item) => item._id === id)?.name || "-";
+
+    return {
+      dateKey,
+      title: formatFullDate(history?.date || dateKey),
+
+      attendance: getAttendanceRecords(attendanceWeeks, dateKey, selectedLocationId).map(
+        (record) => [
+          record.employeeName,
+          record.status,
+          record.workCategory,
+          locationOf(record.workLocationId),
+          formatTime(record.punchIn),
+          formatTime(record.punchOut),
+          record.workingHours,
+          record.remark,
+        ]
+      ),
+
+      production: updates
+        .filter((update) => update.type === "production")
+        .map((record) => [
+          record.data?.product?.name,
+          getCompanyName(record.data),
+          getValueText(record.data),
+          getLocationName(record.locationId),
+          getRemark(record.data),
+          getUserName(record.updatedBy),
+        ]),
+
+      consumption: updates
+        .filter((update) => update.type === "consumption")
+        .map((record) => [
+          record.data?.reference?.name,
+          getTypeLabel(record.data?.type),
+          getValueText(record.data),
+          getLocationName(record.locationId),
+          getRemark(record.data),
+          getUserName(record.updatedBy),
+        ]),
+
+      deliveries: getDeliveryRecords(customerDeliveries, dateKey, selectedLocationId).map(
+        (delivery) => [
+          delivery.deliveryNo,
+          [delivery.customerName, delivery.companyId?.companyName].filter(Boolean).join("\n"),
+          getLocationName(delivery.orderId?.assignedLocation),
+          delivery.deliveryStatus,
+          (delivery.products || []).map(getProductText).join("\n\n"),
+          delivery.taxAmount ?? 0,
+          delivery.remarks,
+        ]
+      ),
+
+      history: [...(history?.updatesHistory || [])]
+        .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+        .map((entry) => {
+          const data = entry.newData || entry.oldData || {};
+          const valueWithRemark = (value) =>
+            [getValueText(value), getRemark(value)].filter(Boolean).join("\n");
+
+          return [
+            formatDateTime(entry.updatedAt),
+            getTypeLabel(entry.type),
+            getActionLabel(entry.action),
+            getLocationName(entry.locationId),
+            [data.product?.name || data.reference?.name, getCompanyName(data)]
+              .filter(Boolean)
+              .join("\n"),
+            entry.action === "created" ? "-" : valueWithRemark(entry.oldData),
+            entry.action === "deleted" ? "-" : valueWithRemark(entry.newData),
+            getUserName(entry.updatedBy),
+          ];
+        }),
+    };
+  };
+
+  const handleDownloadPdf = () => {
+    if (pdfDates.length === 0) return;
+
+    try {
+      downloadDailyHistoryPdf({
+        days: [...pdfDates].sort().map(buildPdfDay),
+        locationName:
+          selectedLocationId === "all"
+            ? "All Locations"
+            : locations.find((item) => item._id === selectedLocationId)?.name || "-",
+      });
+    } catch (err) {
+      console.error("Daily history PDF error:", err);
+      window.alert("Unable to download PDF.");
+    }
   };
 
   // =========================================
@@ -575,8 +818,72 @@ function DailyHistoryPage() {
               </div>
             </div>
 
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 10,
+                margin: "12px 0",
+              }}
+            >
+              <label htmlFor="daily-history-month" style={{ fontWeight: 600 }}>
+                Month
+              </label>
+              <select
+                id="daily-history-month"
+                value={selectedMonth}
+                onChange={(event) => handleMonthChange(event.target.value)}
+                style={{ minWidth: 180, padding: "9px 12px", borderRadius: 8, border: "1px solid #d1d5db" }}
+              >
+                <option value="all">All Months</option>
+                {monthOptions.map((month) => (
+                  <option key={month} value={month}>{formatMonthLabel(month)}</option>
+                ))}
+              </select>
+
+              <button type="button" className="dh-filter" onClick={toggleMultiSelect}>
+                {multiSelect ? "Cancel Multiple" : "Select Multiple Dates"}
+              </button>
+
+              {multiSelect && (
+                <>
+                  <button type="button" className="dh-filter" onClick={selectAllVisible}>
+                    Select All Shown
+                  </button>
+                  <button type="button" className="dh-filter" onClick={() => setPickedDates([])}>
+                    Clear
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={pdfDates.length === 0 || moduleLoading || Boolean(moduleError)}
+                style={{
+                  marginLeft: "auto",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "10px 16px",
+                  border: "none",
+                  borderRadius: 8,
+                  background: "#3f5a54",
+                  color: "#fff",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  opacity: pdfDates.length === 0 || moduleLoading || moduleError ? 0.5 : 1,
+                }}
+              >
+                <Download size={16} />
+                Download PDF
+                {multiSelect ? ` (${pickedDates.length} ${pickedDates.length === 1 ? "date" : "dates"})` : ""}
+              </button>
+            </div>
+
             <div className="dh-strip" ref={stripRef}>
-              {dailyHistories.map((history) => {
+              {visibleHistories.map((history) => {
                 const key = formatDateKey(history.date);
                 const date = new Date(history.date);
 
@@ -584,8 +891,13 @@ function DailyHistoryPage() {
                   <button
                     key={history._id}
                     type="button"
-                    className={`dh-date ${selectedDate === key ? "selected" : ""}`}
-                    onClick={() => setSelectedDate(key)}
+                    className={`dh-date ${
+                      (multiSelect ? pickedDates.includes(key) : selectedDate === key)
+                        ? "selected"
+                        : ""
+                    }`}
+                    aria-pressed={multiSelect ? pickedDates.includes(key) : selectedDate === key}
+                    onClick={() => handleDateClick(key)}
                   >
                     <span className="dh-date-week">
                       {date.toLocaleDateString("en-IN", { weekday: "short" })}
@@ -745,7 +1057,7 @@ function DailyHistoryPage() {
                 count={`${productionRecords.length} Records`}
               >
                 {productionRecords.length === 0 ? (
-                  <EmptyState text="No production records for this date" />
+                  <EmptyState text="No production records for this date and location" />
                 ) : (
                   <div className="dh-record-grid">
                     {productionRecords.map((record) => (
@@ -772,7 +1084,7 @@ function DailyHistoryPage() {
                 count={`${consumptionRecords.length} Records`}
               >
                 {consumptionRecords.length === 0 ? (
-                  <EmptyState text="No consumption records for this date" />
+                  <EmptyState text="No consumption records for this date and location" />
                 ) : (
                   <div className="dh-record-grid">
                     {consumptionRecords.map((record) => (

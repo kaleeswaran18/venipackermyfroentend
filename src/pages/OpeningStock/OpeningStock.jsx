@@ -9,12 +9,14 @@ import {
   Package,
   Hammer,
   Droplets,
+  Download,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import api from "../../api/axios";
 
+import { downloadOpeningStockPdf } from "./openingStockPdf";
 import "./OpeningStock.css";
 
 const TYPE_TO_TAB = {
@@ -151,6 +153,7 @@ const OpeningStock = () => {
   const [pieceModal, setPieceModal] = useState(EMPTY_PIECE_MODAL);
   const [pieceDeleteModal, setPieceDeleteModal] =
     useState(EMPTY_PIECE_DELETE);
+  const [downloading, setDownloading] = useState(false);
   const [pieceSaving, setPieceSaving] = useState(false);
 
   const tabs = [
@@ -491,6 +494,41 @@ const OpeningStock = () => {
           String(location)
       )
     ) || "this location";
+
+  /*
+   * ==========================================
+   * DOWNLOAD PDF (SELECTED LOCATION)
+   * ==========================================
+   */
+
+  const handleDownloadPdf = async () => {
+    if (!location) {
+      showToast("error", "Location Required", "Please select a location.");
+      return;
+    }
+
+    try {
+      setDownloading(true);
+
+      // Latest data from the API, filtered by the selected location
+      const response = await api.get("/opening-stock");
+
+      downloadOpeningStockPdf({
+        locationName: selectedLocationName,
+        stockData: buildStockData(getList(response)),
+      });
+    } catch (error) {
+      console.error("Opening stock PDF error:", error);
+
+      showToast(
+        "error",
+        "Download Failed",
+        error.response?.data?.message || "Failed to download PDF."
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   /*
    * ==========================================
@@ -1523,16 +1561,28 @@ const OpeningStock = () => {
               </p>
             </div>
 
-            <button
-              type="button"
-              className="add-opening-stock-btn"
-              onClick={
-                handleAddOpeningStock
-              }
-            >
-              <Plus size={18} />
-              Add Opening Stock
-            </button>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="add-opening-stock-btn"
+                onClick={handleDownloadPdf}
+                disabled={downloading || !location}
+              >
+                <Download size={18} />
+                {downloading ? "Downloading..." : "Download PDF"}
+              </button>
+
+              <button
+                type="button"
+                className="add-opening-stock-btn"
+                onClick={
+                  handleAddOpeningStock
+                }
+              >
+                <Plus size={18} />
+                Add Opening Stock
+              </button>
+            </div>
           </div>
 
           {/* =====================================

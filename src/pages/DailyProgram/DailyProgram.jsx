@@ -13,13 +13,23 @@ import {
   Clock3,
   CircleAlert,
   X,
+  Download,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import api from "../../api/axios";
 
+import { downloadDailyProgramPdf } from "./dailyProgramPdf";
 import "./DailyProgram.css";
+
+// Today's date as DD-MM-YYYY
+const getTodayDate = () => {
+  const today = new Date();
+  return `${String(today.getDate()).padStart(2, "0")}-${String(
+    today.getMonth() + 1
+  ).padStart(2, "0")}-${today.getFullYear()}`;
+};
 
 function DailyProgram() {
   const [programs, setPrograms] = useState([]);
@@ -27,7 +37,7 @@ function DailyProgram() {
   const [upcomingPrograms, setUpcomingPrograms] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  const [selectedDate, setSelectedDate] = useState("27-10-2026");
+  const [selectedDate, setSelectedDate] = useState(getTodayDate);
   const [activeTab, setActiveTab] = useState("today");
   const [search, setSearch] = useState("");
 
@@ -56,7 +66,7 @@ function DailyProgram() {
   });
 
   const [formData, setFormData] = useState({
-    date: "27-10-2026",
+    date: getTodayDate(),
     time: "",
     customer: "",
     person: "",
@@ -426,6 +436,34 @@ function DailyProgram() {
   };
 
   /* =========================================
+     DOWNLOAD PDF (SELECTED DATE)
+  ========================================= */
+
+  const handleDownloadPdf = async () => {
+    try {
+      // Latest data from the API for the selected date
+      const response = await api.get("/daily-programs");
+      const selected = (response?.data?.data || [])
+        .map(mapProgramFromApi)
+        .filter((item) => item.date === selectedDate);
+
+      if (selected.length === 0) {
+        showToast("error", "No Programs", `No programs found for ${selectedDate}.`);
+        return;
+      }
+
+      downloadDailyProgramPdf({ date: selectedDate, programs: selected });
+    } catch (error) {
+      console.error("Daily program PDF error:", error);
+      showToast(
+        "error",
+        "Failed",
+        error?.response?.data?.message || "Unable to download PDF."
+      );
+    }
+  };
+
+  /* =========================================
      STATUS CLASS
   ========================================= */
 
@@ -495,13 +533,26 @@ function DailyProgram() {
 
             </div>
 
-            <button
-              className="add-program-btn"
-              onClick={openAddModal}
-            >
-              <Plus size={19} />
-              Add Program
-            </button>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+
+              <button
+                type="button"
+                className="add-program-btn"
+                onClick={handleDownloadPdf}
+              >
+                <Download size={19} />
+                Download PDF
+              </button>
+
+              <button
+                className="add-program-btn"
+                onClick={openAddModal}
+              >
+                <Plus size={19} />
+                Add Program
+              </button>
+
+            </div>
 
           </div>
 
@@ -523,12 +574,17 @@ function DailyProgram() {
               <div className="program-date-input">
 
                 <input
-                  type="text"
-                  value={selectedDate}
-                  readOnly
+                  type="date"
+                  aria-label="Select date"
+                  value={formatDateForApi(selectedDate)}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setSelectedDate(
+                      e.target.value.split("-").reverse().join("-")
+                    );
+                    setActiveTab("today");
+                  }}
                 />
-
-                <CalendarDays size={19} />
 
               </div>
 

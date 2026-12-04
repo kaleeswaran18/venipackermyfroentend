@@ -14,12 +14,14 @@ import {
   RefreshCw,
   CheckCircle,
   AlertCircle,
+  Download,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import api from "../../api/axios";
 
+import { downloadStaffReportPdf } from "./staffReportPdf";
 import "./Staff.css";
 
 const loginRoles = [
@@ -189,6 +191,20 @@ function Staff() {
     summary.advance += (item.advances || []).reduce((sum, advance) => sum + Number(advance.amount || 0), 0);
     return summary;
   }, { fullDays: 0, halfDays: 0, leaves: 0, permissions: 0, workingHours: 0, otDays: 0, otHours: 0, otBetweenMinutes: 0, advance: 0 });
+
+  const handleDownloadPdf = async () => {
+    if (!reportStaff?._id) return;
+
+    try {
+      // Fetch the latest data from the API before creating the PDF
+      const response = await api.get(`/staff/${reportStaff._id}`);
+      const staff = response.data?.data || response.data?.staff || response.data;
+      downloadStaffReportPdf({ staff });
+    } catch (error) {
+      console.error("PDF download error:", error);
+      showToast("error", error.response?.data?.message || "Unable to generate PDF.");
+    }
+  };
 
   const formatReportTime = (value) => {
     if (!value) return "-";
@@ -1237,6 +1253,15 @@ function Staff() {
               <div className="staff-report-tabs">
                 <button type="button" className={reportView === "datewise" ? "active" : ""} onClick={() => setReportView("datewise")}>Datewise</button>
                 <button type="button" className={reportView === "overall" ? "active" : ""} onClick={() => setReportView("overall")}>Overall</button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={reportLoading}
+                  style={{ marginLeft: "auto", alignSelf: "center", display: "inline-flex", alignItems: "center", gap: "8px", padding: "9px 16px", border: "none", borderRadius: "8px", background: "#2563eb", color: "#fff", fontWeight: 600, cursor: reportLoading ? "not-allowed" : "pointer", opacity: reportLoading ? 0.6 : 1 }}
+                >
+                  <Download size={16} />
+                  Download PDF
+                </button>
               </div>
 
               {reportLoading ? <div className="staff-report-empty">Loading monthly report...</div> : (

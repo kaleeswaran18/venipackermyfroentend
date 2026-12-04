@@ -1,4 +1,3 @@
-
 import { formatQuantity } from "../utils";
 
 // variant: "new" | "used" | "simple"
@@ -43,7 +42,7 @@ function StockTable({ title, nameHeader, rows, variant, scopeName }) {
                   <th className="col-left">PIECES</th>
                 </>
               ) : (
-                <th>OPENING STOCK</th>
+                <th>CURRENT STOCK</th>
               )}
             </tr>
           </thead>
@@ -52,7 +51,7 @@ function StockTable({ title, nameHeader, rows, variant, scopeName }) {
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={COLUMN_COUNT[variant]} className="empty-cell">
-                  No opening stock found.
+                  No stock found.
                 </td>
               </tr>
             ) : (
@@ -143,7 +142,14 @@ function StockTable({ title, nameHeader, rows, variant, scopeName }) {
                         </td>
                       </>
                     ) : (
-                      <td className="col-stock">{formatQuantity(row)}</td>
+                      <td className="col-stock">
+                        {/* current stock ah quantity-a pass pannuren,
+                            formatQuantity unit-oda format pannum */}
+                        {formatQuantity({
+                          ...row,
+                          quantity: row.currentStock,
+                        })}
+                      </td>
                     )}
                   </tr>
                 );

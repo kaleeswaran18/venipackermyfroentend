@@ -7,6 +7,9 @@ function FilterBar({
   company,
   onLocationChange,
   onCompanyChange,
+  selectedDate,
+  onDateChange,
+  maxDate,
   loading,
 }) {
   return (
@@ -31,6 +34,24 @@ function FilterBar({
 
         <ChevronDown size={16} />
       </div>
+
+      {/* NEW: DATE PICKER */}
+      <label htmlFor="stock-date" className="filter-label">
+        Date:
+      </label>
+
+      <input
+        id="stock-date"
+        type="date"
+        className="date-input"
+        value={selectedDate}
+        max={maxDate}
+        onChange={(event) => {
+          // clear pannina empty string varum, adhai ignore pannunga
+          if (event.target.value) onDateChange(event.target.value);
+        }}
+        disabled={loading}
+      />
 
       {companies.map((item) => (
         <button

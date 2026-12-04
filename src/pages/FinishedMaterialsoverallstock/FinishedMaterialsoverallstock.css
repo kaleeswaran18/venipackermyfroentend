@@ -558,3 +558,129 @@
     max-width: none;
   }
 }
+/* =========================
+   FILTERS + DOWNLOAD
+   (FinishedMaterialsoverallstock.css kezha add pannunga)
+========================= */
+
+.filter-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 18px 24px;
+  margin-bottom: 24px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.filter-group {
+  flex: 1;
+  min-width: 200px;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.filter-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #404040;
+}
+
+.filter-group select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #d4d4d4;
+  border-radius: 7px;
+  padding: 11px 12px;
+  outline: none;
+  background: #ffffff;
+  color: #171717;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.filter-group select:focus {
+  border-color: #171717;
+}
+
+/* =========================
+   FILTER ACTIONS
+========================= */
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.download-btn,
+.clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.download-btn {
+  border: none;
+  background: #171717;
+  color: #ffffff;
+}
+
+.download-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.download-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.clear-btn {
+  border: 1px solid #d4d4d4;
+  background: #ffffff;
+  color: #404040;
+}
+
+.clear-btn:hover {
+  background: #f5f5f5;
+}
+
+/* =========================
+   RESPONSIVE
+========================= */
+
+@media (max-width: 700px) {
+  .filter-card {
+    padding: 18px;
+  }
+
+  .filter-group {
+    min-width: 100%;
+    max-width: none;
+  }
+
+  .filter-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .filter-actions button {
+    flex: 1;
+  }
+}

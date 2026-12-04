@@ -1,4 +1,3 @@
-
 import { useMemo, useState } from "react";
 import { Package, Hammer, Droplets } from "lucide-react";
 
@@ -91,11 +90,17 @@ function CategoryStockSection({
           ? getCubicMeter(totalCft)
           : Number(record.cubicMeter || 0);
 
+      // Current stock DB la already irukku (record.currentStock)
+      const currentStock = Number(
+        record.currentStock ?? record.quantity ?? 0
+      );
+
       const row = {
         id: record._id || record.id,
         category: getDisplayName(record.category, itemCategories),
         name: getDisplayName(record.referenceId, nameList),
-        quantity: record.quantity,
+        quantity: record.quantity, // opening
+        currentStock, // NEW
         unit: record.unit || "kg",
         cft: totalCft,
         cubicMeter: totalCubicMeter,

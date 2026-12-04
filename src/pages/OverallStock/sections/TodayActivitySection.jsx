@@ -1,4 +1,3 @@
-
 import { useMemo, useState, useEffect } from "react";
 import {
   CalendarDays,
@@ -21,31 +20,48 @@ const joinUnits = (units) => {
   return "-";
 };
 
+// local YYYY-MM-DD
+const toLocalDateString = (value) =>
+  new Date(value).toLocaleDateString("en-CA");
+
 function TodayActivitySection({
   dailyHistories,
   location,
   company,
   locationName,
+  selectedDate,
+  historyLoading,
 }) {
   const navigate = useNavigate();
 
   const [attendanceCount, setAttendanceCount] = useState(0);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
 
-  const today = new Date().toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const isToday = selectedDate === toLocaleDateStringToday();
+
+  function toLocaleDateStringToday() {
+    return new Date().toLocaleDateString("en-CA");
+  }
+
+  // "2026-12-01" -> "01 Dec 2026"
+  const displayDate = useMemo(() => {
+    const [y, m, d] = selectedDate.split("-").map(Number);
+
+    return new Date(y, m - 1, d).toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  }, [selectedDate]);
 
   // ========================================
-  // FETCH TODAY LOCATION-WISE ATTENDANCE
+  // FETCH SELECTED DATE LOCATION-WISE ATTENDANCE
   // ========================================
 
   useEffect(() => {
     let isActive = true;
 
-    const fetchTodayAttendance = async () => {
+    const fetchAttendance = async () => {
       if (!location) {
         setAttendanceCount(0);
         return;
@@ -54,21 +70,18 @@ function TodayActivitySection({
       try {
         setAttendanceLoading(true);
 
+        // NOTE: backend la "date" query support pannanum
         const response = await api.get(
-          "/employee-attendance/today-location-summary"
+          "/employee-attendance/today-location-summary",
+          { params: { date: selectedDate } }
         );
+        console.log("Attendance response:", response.data?.data);
+        const locations = response.data?.data?.locations || [];
 
-        const locations =
-          response.data?.data?.locations || [];
-
-        const selectedLocationId = String(
-          getId(location) || location
-        );
+        const selectedLocationId = String(getId(location) || location);
 
         const selectedLocation = locations.find(
-          (item) =>
-            String(getId(item.locationId)) ===
-            selectedLocationId
+          (item) => String(getId(item.locationId)) === selectedLocationId
         );
 
         if (isActive) {
@@ -77,10 +90,7 @@ function TodayActivitySection({
           );
         }
       } catch (error) {
-        console.error(
-          "Today attendance fetch error:",
-          error
-        );
+        console.error("Attendance fetch error:", error);
 
         if (isActive) {
           setAttendanceCount(0);
@@ -92,15 +102,15 @@ function TodayActivitySection({
       }
     };
 
-    fetchTodayAttendance();
+    fetchAttendance();
 
     return () => {
       isActive = false;
     };
-  }, [location]);
+  }, [location, selectedDate]);
 
   // ========================================
-  // DAILY UPDATE NAVIGATION
+  // DAILY UPDATE NAVIGATION (date um anuppum)
   // ========================================
 
   const handleUpdateClick = () => {
@@ -108,31 +118,24 @@ function TodayActivitySection({
 
     if (location) params.set("location", location);
     if (company) params.set("company", company);
+    params.set("date", selectedDate);
 
     navigate(`/master/daily-update?${params.toString()}`);
   };
 
   // ========================================
-  // GET TODAY DAILY HISTORY
+  // GET SELECTED DATE DAILY HISTORY
   // ========================================
 
   const todayHistory = useMemo(() => {
     if (!dailyHistories?.length) return null;
 
-    const now = new Date();
-
     return (
-      dailyHistories.find((history) => {
-        const historyDate = new Date(history.date);
-
-        return (
-          historyDate.getFullYear() === now.getFullYear() &&
-          historyDate.getMonth() === now.getMonth() &&
-          historyDate.getDate() === now.getDate()
-        );
-      }) || null
+      dailyHistories.find(
+        (history) => toLocalDateString(history.date) === selectedDate
+      ) || null
     );
-  }, [dailyHistories]);
+  }, [dailyHistories, selectedDate]);
 
   // ========================================
   // PRODUCTION & CONSUMPTION
@@ -152,8 +155,7 @@ function TodayActivitySection({
       String(getId(item.locationId)) === String(location);
 
     // Production
-    const productionLocation =
-      todayHistory.production?.find(sameLocation);
+    const productionLocation = todayHistory.production?.find(sameLocation);
 
     productionLocation?.categories?.forEach((category) => {
       const categoryId = getId(category.categoryId);
@@ -161,15 +163,12 @@ function TodayActivitySection({
       if (company && String(categoryId) !== String(company)) return;
 
       category.products?.forEach((product) => {
-        result.production += sumNumbers(
-          getNumericValues(product.values)
-        );
+        result.production += sumNumbers(getNumericValues(product.values));
       });
     });
 
     // Consumption
-    const consumptionLocation =
-      todayHistory.consumption?.find(sameLocation);
+    const consumptionLocation = todayHistory.consumption?.find(sameLocation);
 
     if (consumptionLocation) {
       const items = consumptionLocation.items || [];
@@ -180,13 +179,13 @@ function TodayActivitySection({
           .map((item) => item.quantity)
       );
 
-      result.consumptionUnit = joinUnits(
-        items.map((item) => item.unit)
-      );
+      result.consumptionUnit = joinUnits(items.map((item) => item.unit));
     }
 
     return result;
   }, [todayHistory, location, company]);
+
+  const labelSuffix = isToday ? "(Today)" : `(${displayDate})`;
 
   // ========================================
   // UI
@@ -200,7 +199,8 @@ function TodayActivitySection({
         </span>
 
         <h2>
-          Today's Activity ({today} - {locationName})
+          {isToday ? "Today's Activity" : "Activity"} ({displayDate} -{" "}
+          {locationName})
         </h2>
 
         <div className="card-heading-actions">
@@ -208,16 +208,29 @@ function TodayActivitySection({
             type="button"
             className="btn-solid"
             onClick={handleUpdateClick}
+            disabled={historyLoading || !todayHistory}
+            title={
+              !todayHistory
+                ? "Munnaadi indha date ku Create Daily History pannunga"
+                : ""
+            }
           >
             <SquarePen size={17} />
-            Update Today's Data
+            {isToday ? "Update Today's Data" : `Update ${displayDate} Data`}
           </button>
         </div>
       </div>
 
-      <div className="activity-grid">
+      {/* Selected date ku history illati message */}
+      {!historyLoading && !todayHistory && (
+        <p className="no-history-note">
+          {displayDate} ku Daily History illa. "Create Daily History" click
+          pannunga.
+        </p>
+      )}
 
-        {/* ATTENDANCE - NEW API */}
+      <div className="activity-grid">
+        {/* ATTENDANCE */}
 
         <div className="activity-tile tile-green">
           <Users size={46} />
@@ -225,23 +238,19 @@ function TodayActivitySection({
           <div>
             <span className="tile-label">Attendance</span>
 
-            <strong>
-              {attendanceLoading ? "..." : attendanceCount}
-            </strong>
+            <strong>{attendanceLoading ? "..." : attendanceCount}</strong>
 
             <span className="tile-unit">Workers</span>
           </div>
         </div>
 
-        {/* PRODUCTION - EXISTING LOGIC */}
+        {/* PRODUCTION */}
 
         <div className="activity-tile tile-blue">
           <Factory size={46} />
 
           <div>
-            <span className="tile-label">
-              Production (Today)
-            </span>
+            <span className="tile-label">Production {labelSuffix}</span>
 
             <strong>{todayActivity.production}</strong>
 
@@ -249,24 +258,19 @@ function TodayActivitySection({
           </div>
         </div>
 
-        {/* CONSUMPTION - EXISTING LOGIC */}
+        {/* CONSUMPTION */}
 
         <div className="activity-tile tile-orange">
           <ShoppingCart size={46} />
 
           <div>
-            <span className="tile-label">
-              Consumption (Today)
-            </span>
+            <span className="tile-label">Consumption {labelSuffix}</span>
 
             <strong>{todayActivity.consumption}</strong>
 
-            <span className="tile-unit">
-              {todayActivity.consumptionUnit}
-            </span>
+            <span className="tile-unit">{todayActivity.consumptionUnit}</span>
           </div>
         </div>
-
       </div>
     </section>
   );

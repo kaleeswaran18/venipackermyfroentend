@@ -11,12 +11,14 @@ import {
   Phone,
   MapPin,
   Calendar,
+  Download,
 } from "lucide-react";
 
 import api from "../../api/axios";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
+import { downloadEmployeesPdf } from "./employeesPdf";
 
 import "./Employees.css";
 
@@ -73,6 +75,13 @@ function Employees() {
 
   const [loadingLocations, setLoadingLocations] =
     useState(false);
+
+  // =========================================================
+  // LOCATION FILTER ("all" or a location id)
+  // =========================================================
+
+  const [selectedLocationId, setSelectedLocationId] =
+    useState("all");
 
   // =========================================================
   // TOAST
@@ -590,6 +599,114 @@ function Employees() {
   };
 
   // =========================================================
+  // LOCATION ID OF AN EMPLOYEE
+  // (plain id or populated object -> id string)
+  // =========================================================
+
+  const getEmployeeLocationId = (employee) =>
+    String(
+      employee.permanentLocationId?._id ||
+        employee.permanentLocationId ||
+        ""
+    );
+
+  // =========================================================
+  // FILTERED EMPLOYEES (location filter)
+  // =========================================================
+
+  const filteredEmployees =
+    selectedLocationId === "all"
+      ? employees
+      : employees.filter(
+          (employee) =>
+            getEmployeeLocationId(employee) ===
+            String(selectedLocationId)
+        );
+
+  const selectedLocationName =
+    selectedLocationId === "all"
+      ? "All Locations"
+      : locations.find(
+          (item) =>
+            String(item._id) ===
+            String(selectedLocationId)
+        )?.name || "Selected Location";
+
+  // =========================================================
+  // DOWNLOAD PDF
+  // All Locations -> grouped: location name, then its employees
+  // One location  -> only that location's employees
+  // =========================================================
+
+  const buildPdfGroups = () => {
+    if (selectedLocationId !== "all") {
+      return [
+        {
+          locationName: selectedLocationName,
+          employees: filteredEmployees,
+        },
+      ];
+    }
+
+    const groups = locations
+      .map((location) => ({
+        locationName: location.name,
+        employees: employees.filter(
+          (employee) =>
+            getEmployeeLocationId(employee) ===
+            String(location._id)
+        ),
+      }))
+      .filter((group) => group.employees.length > 0);
+
+    // employees whose location is not in the Location Master list
+    const knownIds = new Set(
+      locations.map((location) => String(location._id))
+    );
+
+    const others = employees.filter(
+      (employee) =>
+        !knownIds.has(getEmployeeLocationId(employee))
+    );
+
+    if (others.length > 0) {
+      groups.push({
+        locationName: "Other / No Location",
+        employees: others,
+      });
+    }
+
+    return groups;
+  };
+
+  const handleDownloadPdf = () => {
+    if (filteredEmployees.length === 0) {
+      showToast(
+        "error",
+        "No Employees",
+        "There are no employees to download."
+      );
+
+      return;
+    }
+
+    try {
+      downloadEmployeesPdf({
+        groups: buildPdfGroups(),
+        title: selectedLocationName,
+      });
+    } catch (error) {
+      console.error("Employees PDF error:", error);
+
+      showToast(
+        "error",
+        "PDF Failed",
+        "Failed to generate the PDF."
+      );
+    }
+  };
+
+  // =========================================================
   // FORMAT DATE
   // =========================================================
 
@@ -903,18 +1020,118 @@ function Employees() {
 
           <section className="employees-table-card">
 
-            <div className="employees-table-header">
+            <div
+              className="employees-table-header"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "12px",
+              }}
+            >
 
               <div>
                 <h2>Employee List</h2>
 
                 <p>
-                  {employees.length} employee
-                  {employees.length !== 1
+                  {filteredEmployees.length} employee
+                  {filteredEmployees.length !== 1
                     ? "s"
                     : ""}{" "}
                   found
                 </p>
+              </div>
+
+              {/* LOCATION FILTER + DOWNLOAD PDF */}
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "0 12px",
+                    height: "40px",
+                    border: "1px solid #d1d5db",
+                    borderRadius: "8px",
+                    background: "#ffffff",
+                  }}
+                >
+                  <MapPin size={16} color="#64748b" />
+
+                  <select
+                    value={selectedLocationId}
+                    onChange={(event) =>
+                      setSelectedLocationId(
+                        event.target.value
+                      )
+                    }
+                    disabled={loadingLocations}
+                    style={{
+                      border: "none",
+                      outline: "none",
+                      background: "transparent",
+                      fontSize: "14px",
+                      color: "#111827",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <option value="all">
+                      All Locations
+                    </option>
+
+                    {locations.map((location) => (
+                      <option
+                        key={location._id}
+                        value={location._id}
+                      >
+                        {location.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={
+                    loading ||
+                    filteredEmployees.length === 0
+                  }
+                  title="Download PDF"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    height: "40px",
+                    padding: "0 16px",
+                    border: "none",
+                    borderRadius: "8px",
+                    background: "#16a34a",
+                    color: "#ffffff",
+                    fontWeight: 700,
+                    cursor:
+                      filteredEmployees.length === 0
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity:
+                      filteredEmployees.length === 0
+                        ? 0.6
+                        : 1,
+                  }}
+                >
+                  <Download size={16} />
+
+                  Download PDF
+                </button>
               </div>
 
             </div>
@@ -947,8 +1164,8 @@ function Employees() {
                         Loading employees...
                       </td>
                     </tr>
-                  ) : employees.length > 0 ? (
-                    employees.map(
+                  ) : filteredEmployees.length > 0 ? (
+                    filteredEmployees.map(
                       (employee) => (
                         <tr
                           key={employee._id}

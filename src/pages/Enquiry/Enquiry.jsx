@@ -10,12 +10,14 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Download,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import api from "../../api/axios";
 
+import { downloadEnquiryPdf } from "./enquiryPdf";
 import "./Enquiry.css";
 
 function Enquiry() {
@@ -36,6 +38,8 @@ function Enquiry() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All Status");
   const [platform, setPlatform] = useState("All Platforms");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
   // ==========================================
   // POPUP
@@ -176,12 +180,54 @@ function Enquiry() {
       platform === "All Platforms" ||
       item.platform === platform;
 
+    // Both dates are included. item.date is "YYYY-MM-DD".
+    const matchesDate =
+      (!startDate || (item.date && item.date >= startDate)) &&
+      (!endDate || (item.date && item.date <= endDate));
+
     return (
       matchesSearch &&
       matchesStatus &&
-      matchesPlatform
+      matchesPlatform &&
+      matchesDate
     );
   });
+
+  // ==========================================
+  // DOWNLOAD PDF (FILTERED DATA)
+  // ==========================================
+
+  const handleDownloadPdf = () => {
+    if (startDate && endDate && startDate > endDate) {
+      setToast({
+        type: "error",
+        message: "Ending date must be after starting date.",
+      });
+      return;
+    }
+
+    if (filteredEnquiries.length === 0) {
+      setToast({
+        type: "error",
+        message: "No enquiries to download.",
+      });
+      return;
+    }
+
+    try {
+      downloadEnquiryPdf({
+        enquiries: filteredEnquiries,
+        startDate,
+        endDate,
+        status,
+        platform,
+        search,
+      });
+    } catch (error) {
+      console.error("Enquiry PDF error:", error);
+      setToast({ type: "error", message: "Failed to download PDF." });
+    }
+  };
 
   // ==========================================
   // API HELPERS
@@ -730,6 +776,61 @@ function Enquiry() {
                 <option>Reference</option>
                 <option>Other</option>
               </select>
+            </div>
+
+            {/* DATE FILTER + DOWNLOAD */}
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-end",
+                gap: "12px",
+                flexWrap: "wrap",
+                padding: "12px 20px",
+              }}
+            >
+              {[
+                ["enquiry-start-date", "Starting Date", startDate, setStartDate, undefined, endDate],
+                ["enquiry-end-date", "Ending Date", endDate, setEndDate, startDate, undefined],
+              ].map(([id, label, value, setValue, min, max]) => (
+                <div key={id} style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <label htmlFor={id} style={{ fontSize: "13px", fontWeight: 600 }}>
+                    {label}
+                  </label>
+                  <input
+                    id={id}
+                    type="date"
+                    value={value}
+                    min={min || undefined}
+                    max={max || undefined}
+                    onChange={(event) => setValue(event.target.value)}
+                    style={{ padding: "9px 12px", border: "1px solid #d1d5db", borderRadius: "8px" }}
+                  />
+                </div>
+              ))}
+
+              <button
+                type="button"
+                className="cancel-btn"
+                onClick={() => {
+                  setStartDate("");
+                  setEndDate("");
+                }}
+                disabled={!startDate && !endDate}
+              >
+                Clear Dates
+              </button>
+
+              <button
+                type="button"
+                className="add-enquiry-btn"
+                onClick={handleDownloadPdf}
+                disabled={loading}
+                style={{ marginLeft: "auto" }}
+              >
+                <Download size={18} />
+                Download PDF
+              </button>
             </div>
 
             {/* TABLE HEADER */}

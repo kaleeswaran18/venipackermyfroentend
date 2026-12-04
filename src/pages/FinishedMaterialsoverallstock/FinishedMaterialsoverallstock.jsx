@@ -6,13 +6,26 @@ import {
   X,
   CheckCircle,
   AlertCircle,
+  Download,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import "./FinishedMaterialsoverallstock.css";
 
 const OVERALL_STOCK_API = "/finished-material-product-stock";
+
+// populated object (or plain id) -> id
+const getId = (value) =>
+  (value && typeof value === "object" ? value._id : value) || "";
+
+const EMPTY_FILTERS = {
+  categoryId: "",
+  productId: "",
+  locationId: "",
+};
 
 function FinishedMaterialsoverallstock() {
   const [categories, setCategories] = useState([]);
@@ -28,6 +41,9 @@ function FinishedMaterialsoverallstock() {
   });
 
   const [editValues, setEditValues] = useState({});
+
+  // NEW: table filters
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
 
   const [loading, setLoading] = useState(false);
   const [productsLoading, setProductsLoading] = useState(false);
@@ -50,20 +66,10 @@ function FinishedMaterialsoverallstock() {
   // --------------------------------------------------
 
   const showToast = (type, title, message) => {
-    setToast({
-      show: true,
-      type,
-      title,
-      message,
-    });
+    setToast({ show: true, type, title, message });
 
     setTimeout(() => {
-      setToast({
-        show: false,
-        type: "",
-        title: "",
-        message: "",
-      });
+      setToast({ show: false, type: "", title: "", message: "" });
     }, 3000);
   };
 
@@ -80,14 +86,13 @@ function FinishedMaterialsoverallstock() {
       showToast(
         "error",
         "Load Failed",
-        error.response?.data?.message ||
-          "Failed to load categories."
+        error.response?.data?.message || "Failed to load categories."
       );
     }
   };
 
   // --------------------------------------------------
-  // Get Products By Category
+  // Get Products By Category (form ku)
   // --------------------------------------------------
 
   const getProductsByCategory = async (categoryId) => {
@@ -110,8 +115,7 @@ function FinishedMaterialsoverallstock() {
       showToast(
         "error",
         "Load Failed",
-        error.response?.data?.message ||
-          "Failed to load products."
+        error.response?.data?.message || "Failed to load products."
       );
     } finally {
       setProductsLoading(false);
@@ -126,17 +130,14 @@ function FinishedMaterialsoverallstock() {
     try {
       setLoading(true);
 
-      const response = await api.get(
-        OVERALL_STOCK_API
-      );
+      const response = await api.get(OVERALL_STOCK_API);
 
       setStocks(response.data.data || []);
     } catch (error) {
       showToast(
         "error",
         "Load Failed",
-        error.response?.data?.message ||
-          "Failed to load overall stocks."
+        error.response?.data?.message || "Failed to load overall stocks."
       );
     } finally {
       setLoading(false);
@@ -153,61 +154,37 @@ function FinishedMaterialsoverallstock() {
   }, []);
 
   // --------------------------------------------------
-  // Category Change
+  // Form: Category / Product Change
   // --------------------------------------------------
 
   const handleCategoryChange = async (e) => {
     const categoryId = e.target.value;
 
-    setFormData({
-      categoryId,
-      productId: "",
-    });
+    setFormData({ categoryId, productId: "" });
 
     await getProductsByCategory(categoryId);
   };
 
-  // --------------------------------------------------
-  // Product Change
-  // --------------------------------------------------
-
   const handleProductChange = (e) => {
-    setFormData((prev) => ({
-      ...prev,
-      productId: e.target.value,
-    }));
+    setFormData((prev) => ({ ...prev, productId: e.target.value }));
   };
 
   // --------------------------------------------------
-  // Add
+  // Add / Close Form
   // --------------------------------------------------
 
   const handleAdd = () => {
     setEditingId(null);
-
-    setFormData({
-      categoryId: "",
-      productId: "",
-    });
-
+    setFormData({ categoryId: "", productId: "" });
     setProducts([]);
     setEditValues({});
     setShowForm(true);
   };
 
-  // --------------------------------------------------
-  // Close Form
-  // --------------------------------------------------
-
   const closeForm = () => {
     setShowForm(false);
     setEditingId(null);
-
-    setFormData({
-      categoryId: "",
-      productId: "",
-    });
-
+    setFormData({ categoryId: "", productId: "" });
     setProducts([]);
     setEditValues({});
   };
@@ -220,31 +197,20 @@ function FinishedMaterialsoverallstock() {
     e.preventDefault();
 
     if (!formData.categoryId) {
-      return showToast(
-        "error",
-        "Category Required",
-        "Please select a category."
-      );
+      return showToast("error", "Category Required", "Please select a category.");
     }
 
     if (!formData.productId) {
-      return showToast(
-        "error",
-        "Product Required",
-        "Please select a product."
-      );
+      return showToast("error", "Product Required", "Please select a product.");
     }
 
     try {
       setLoading(true);
 
       if (editingId) {
-        await api.patch(
-          `${OVERALL_STOCK_API}/${editingId}`,
-          {
-            values: editValues,
-          }
-        );
+        await api.patch(`${OVERALL_STOCK_API}/${editingId}`, {
+          values: editValues,
+        });
 
         showToast(
           "success",
@@ -270,11 +236,8 @@ function FinishedMaterialsoverallstock() {
     } catch (error) {
       showToast(
         "error",
-        editingId
-          ? "Update Failed"
-          : "Create Failed",
-        error.response?.data?.message ||
-          "Something went wrong."
+        editingId ? "Update Failed" : "Create Failed",
+        error.response?.data?.message || "Something went wrong."
       );
     } finally {
       setLoading(false);
@@ -286,27 +249,17 @@ function FinishedMaterialsoverallstock() {
   // --------------------------------------------------
 
   const handleEdit = async (stock) => {
-    const categoryId =
-      stock.categoryId?._id ||
-      stock.categoryId ||
-      "";
+    const categoryId = stock.categoryId?._id || stock.categoryId || "";
 
     setEditingId(stock._id);
 
     setFormData({
       categoryId,
-      productId:
-        stock.productId?._id ||
-        stock.productId ||
-        "",
+      productId: stock.productId?._id || stock.productId || "",
     });
 
     setEditValues(
-      stock.values
-        ? Object.fromEntries(
-            Object.entries(stock.values)
-          )
-        : {}
+      stock.values ? Object.fromEntries(Object.entries(stock.values)) : {}
     );
 
     await getProductsByCategory(categoryId);
@@ -314,63 +267,36 @@ function FinishedMaterialsoverallstock() {
     setShowForm(true);
   };
 
-  // --------------------------------------------------
-  // Value Change
-  // --------------------------------------------------
-
   const handleValueChange = (key, value) => {
     setEditValues((prev) => ({
       ...prev,
-      [key]:
-        value === ""
-          ? 0
-          : Number(value),
+      [key]: value === "" ? 0 : Number(value),
     }));
-  };
-
-  // --------------------------------------------------
-  // Delete Modal
-  // --------------------------------------------------
-
-  const openDeleteModal = (stock) => {
-    setDeleteModal({
-      show: true,
-      id: stock._id,
-      name: `${
-        stock.productId?.name ||
-        "Product"
-      } - ${
-        stock.locationId?.name ||
-        "Location"
-      }`,
-    });
   };
 
   // --------------------------------------------------
   // Delete
   // --------------------------------------------------
 
+  const openDeleteModal = (stock) => {
+    setDeleteModal({
+      show: true,
+      id: stock._id,
+      name: `${stock.productId?.name || "Product"} - ${
+        stock.locationId?.name || "Location"
+      }`,
+    });
+  };
+
   const handleDelete = async () => {
     try {
       setLoading(true);
 
-      await api.delete(
-        `${OVERALL_STOCK_API}/${deleteModal.id}`
-      );
+      await api.delete(`${OVERALL_STOCK_API}/${deleteModal.id}`);
 
-      setStocks((prev) =>
-        prev.filter(
-          (item) =>
-            item._id !==
-            deleteModal.id
-        )
-      );
+      setStocks((prev) => prev.filter((item) => item._id !== deleteModal.id));
 
-      setDeleteModal({
-        show: false,
-        id: null,
-        name: "",
-      });
+      setDeleteModal({ show: false, id: null, name: "" });
 
       showToast(
         "success",
@@ -378,17 +304,12 @@ function FinishedMaterialsoverallstock() {
         "Overall stock deleted successfully."
       );
     } catch (error) {
-      setDeleteModal({
-        show: false,
-        id: null,
-        name: "",
-      });
+      setDeleteModal({ show: false, id: null, name: "" });
 
       showToast(
         "error",
         "Delete Failed",
-        error.response?.data?.message ||
-          "Failed to delete overall stock."
+        error.response?.data?.message || "Failed to delete overall stock."
       );
     } finally {
       setLoading(false);
@@ -400,12 +321,164 @@ function FinishedMaterialsoverallstock() {
   // --------------------------------------------------
 
   const normalizedValues = useMemo(
-    () =>
-      Object.entries(
-        editValues || {}
-      ),
+    () => Object.entries(editValues || {}),
     [editValues]
   );
+
+  // ==================================================
+  // NEW: FILTERS
+  // ==================================================
+
+  // Location options (stocks la irukkura locations)
+  const locationOptions = useMemo(() => {
+    const map = new Map();
+
+    stocks.forEach((stock) => {
+      const id = getId(stock.locationId);
+
+      if (id && !map.has(id)) {
+        map.set(id, stock.locationId?.name || "-");
+      }
+    });
+
+    return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+  }, [stocks]);
+
+  // Product options (selected category ku mattum)
+  const productOptions = useMemo(() => {
+    const map = new Map();
+
+    stocks.forEach((stock) => {
+      if (
+        filters.categoryId &&
+        getId(stock.categoryId) !== filters.categoryId
+      ) {
+        return;
+      }
+
+      const id = getId(stock.productId);
+
+      if (id && !map.has(id)) {
+        map.set(id, stock.productId?.name || "-");
+      }
+    });
+
+    return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+  }, [stocks, filters.categoryId]);
+
+  const filteredStocks = useMemo(
+    () =>
+      stocks.filter(
+        (stock) =>
+          (!filters.categoryId ||
+            getId(stock.categoryId) === filters.categoryId) &&
+          (!filters.productId ||
+            getId(stock.productId) === filters.productId) &&
+          (!filters.locationId ||
+            getId(stock.locationId) === filters.locationId)
+      ),
+    [stocks, filters]
+  );
+
+  const handleFilterChange = (name, value) => {
+    setFilters((prev) => ({
+      ...prev,
+      [name]: value,
+      // category maarina product reset
+      ...(name === "categoryId" ? { productId: "" } : {}),
+    }));
+  };
+
+  const hasActiveFilters = Object.values(filters).some(Boolean);
+
+  // ==================================================
+  // NEW: PDF DOWNLOAD (filter pannina data mattum)
+  // ==================================================
+
+  const handleDownloadPdf = () => {
+    if (filteredStocks.length === 0) {
+      return showToast(
+        "error",
+        "No Data",
+        "Download panna data illa."
+      );
+    }
+
+    // base / top / reaper mathiri dynamic value keys
+    const valueKeys = [
+      ...new Set(
+        filteredStocks.flatMap((stock) => Object.keys(stock.values || {}))
+      ),
+    ];
+
+    const categoryName =
+      categories.find((c) => c._id === filters.categoryId)?.name || "All";
+    const productName =
+      productOptions.find((p) => p.id === filters.productId)?.name || "All";
+    const locationName =
+      locationOptions.find((l) => l.id === filters.locationId)?.name || "All";
+
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "pt",
+      format: "a4",
+    });
+
+    const generatedOn = new Date().toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+
+    doc.setFontSize(16);
+    doc.text("Finished Materials Overall Stock", 40, 40);
+
+    doc.setFontSize(10);
+    doc.text(
+      `Category: ${categoryName}   |   Product: ${productName}   |   Location: ${locationName}`,
+      40,
+      60
+    );
+    doc.text(
+      `Generated: ${generatedOn}   |   Records: ${filteredStocks.length}`,
+      40,
+      76
+    );
+
+    autoTable(doc, {
+      startY: 90,
+      head: [
+        [
+          "S.No",
+          "Category",
+          "Company Name",
+          "Product",
+          "Location",
+          ...valueKeys.map((key) => key.toUpperCase()),
+        ],
+      ],
+      body: filteredStocks.map((stock, index) => [
+        index + 1,
+        stock.categoryId?.name || "-",
+        stock.productId?.companyName || "-",
+        stock.productId?.name || "-",
+        stock.locationId?.name || "-",
+        ...valueKeys.map((key) => stock.values?.[key] ?? 0),
+      ]),
+      styles: { fontSize: 9 },
+      headStyles: { fillColor: [30, 64, 175] },
+    });
+
+    doc.save(
+      `finished-materials-overall-stock-${new Date().toLocaleDateString(
+        "en-CA"
+      )}.pdf`
+    );
+  };
 
   // --------------------------------------------------
   // JSX
@@ -413,12 +486,9 @@ function FinishedMaterialsoverallstock() {
 
   return (
     <div className="finished-materials-layout">
-
       {/* Toast */}
       {toast.show && (
-        <div
-          className={`location-toast location-toast-${toast.type}`}
-        >
+        <div className={`location-toast location-toast-${toast.type}`}>
           <div className="location-toast-icon">
             {toast.type === "success" ? (
               <CheckCircle size={21} />
@@ -428,25 +498,15 @@ function FinishedMaterialsoverallstock() {
           </div>
 
           <div className="location-toast-content">
-            <strong>
-              {toast.title}
-            </strong>
-
-            <span>
-              {toast.message}
-            </span>
+            <strong>{toast.title}</strong>
+            <span>{toast.message}</span>
           </div>
 
           <button
             type="button"
             className="location-toast-close"
             onClick={() =>
-              setToast({
-                show: false,
-                type: "",
-                title: "",
-                message: "",
-              })
+              setToast({ show: false, type: "", title: "", message: "" })
             }
           >
             <X size={17} />
@@ -458,31 +518,19 @@ function FinishedMaterialsoverallstock() {
       <Sidebar />
 
       <div className="finished-materials-main">
-
         {/* Header */}
         <Header />
 
         <main className="finished-materials-content">
-
           {/* Page Header */}
           <div className="page-header">
             <div>
-              <h1>
-                Finished Materials Overall Stock
-              </h1>
+              <h1>Finished Materials Overall Stock</h1>
 
-              <p>
-                Manage overall stock by
-                category, product and
-                location
-              </p>
+              <p>Manage overall stock by category, product and location</p>
             </div>
 
-            <button
-              type="button"
-              className="add-btn"
-              onClick={handleAdd}
-            >
+            <button type="button" className="add-btn" onClick={handleAdd}>
               <Plus size={18} />
               Add Overall Stock
             </button>
@@ -491,12 +539,9 @@ function FinishedMaterialsoverallstock() {
           {/* Form */}
           {showForm && (
             <div className="form-card">
-
               <div className="form-header">
                 <h2>
-                  {editingId
-                    ? "Edit Overall Stock"
-                    : "Add Overall Stock"}
+                  {editingId ? "Edit Overall Stock" : "Add Overall Stock"}
                 </h2>
 
                 <button
@@ -508,66 +553,40 @@ function FinishedMaterialsoverallstock() {
                 </button>
               </div>
 
-              <form
-                onSubmit={handleSubmit}
-              >
+              <form onSubmit={handleSubmit}>
                 <div className="form-grid">
-
                   {/* Category */}
                   <div className="form-group">
                     <label>
-                      Category{" "}
-                      <span>*</span>
+                      Category <span>*</span>
                     </label>
 
                     <select
-                      value={
-                        formData.categoryId
-                      }
-                      onChange={
-                        handleCategoryChange
-                      }
+                      value={formData.categoryId}
+                      onChange={handleCategoryChange}
                       disabled={!!editingId}
                     >
-                      <option value="">
-                        Select category
-                      </option>
+                      <option value="">Select category</option>
 
-                      {categories.map(
-                        (category) => (
-                          <option
-                            key={
-                              category._id
-                            }
-                            value={
-                              category._id
-                            }
-                          >
-                            {category.name}
-                          </option>
-                        )
-                      )}
+                      {categories.map((category) => (
+                        <option key={category._id} value={category._id}>
+                          {category.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
                   {/* Product */}
                   <div className="form-group">
                     <label>
-                      Product Name{" "}
-                      <span>*</span>
+                      Product Name <span>*</span>
                     </label>
 
                     <select
-                      value={
-                        formData.productId
-                      }
-                      onChange={
-                        handleProductChange
-                      }
+                      value={formData.productId}
+                      onChange={handleProductChange}
                       disabled={
-                        !formData.categoryId ||
-                        productsLoading ||
-                        !!editingId
+                        !formData.categoryId || productsLoading || !!editingId
                       }
                     >
                       <option value="">
@@ -578,62 +597,36 @@ function FinishedMaterialsoverallstock() {
                           : "Select product"}
                       </option>
 
-                      {products.map(
-                        (product) => (
-                          <option
-                            key={
-                              product._id
-                            }
-                            value={
-                              product._id
-                            }
-                          >
-                            {product.name}
-                          </option>
-                        )
-                      )}
+                      {products.map((product) => (
+                        <option key={product._id} value={product._id}>
+                          {product.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
 
                 {/* Edit Values */}
-                {editingId &&
-                  normalizedValues.length >
-                    0 && (
-                    <div className="form-grid">
+                {editingId && normalizedValues.length > 0 && (
+                  <div className="form-grid">
+                    {normalizedValues.map(([key, value]) => (
+                      <div className="form-group" key={key}>
+                        <label>{key}</label>
 
-                      {normalizedValues.map(
-                        ([key, value]) => (
-                          <div
-                            className="form-group"
-                            key={key}
-                          >
-                            <label>
-                              {key}
-                            </label>
-
-                            <input
-                              type="number"
-                              value={
-                                value ?? 0
-                              }
-                              onChange={(e) =>
-                                handleValueChange(
-                                  key,
-                                  e.target.value
-                                )
-                              }
-                            />
-                          </div>
-                        )
-                      )}
-
-                    </div>
-                  )}
+                        <input
+                          type="number"
+                          value={value ?? 0}
+                          onChange={(e) =>
+                            handleValueChange(key, e.target.value)
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Form Actions */}
                 <div className="form-actions">
-
                   <button
                     type="button"
                     className="cancel-btn"
@@ -647,35 +640,115 @@ function FinishedMaterialsoverallstock() {
                     className="save-btn"
                     disabled={loading}
                   >
-                    {editingId
-                      ? "Update Stock"
-                      : "Create Stock"}
+                    {editingId ? "Update Stock" : "Create Stock"}
                   </button>
-
                 </div>
               </form>
             </div>
           )}
 
+          {/* ================= FILTERS (NEW) ================= */}
+          <div className="filter-card">
+            <div className="filter-group">
+              <label htmlFor="filter-category">Category</label>
+
+              <select
+                id="filter-category"
+                value={filters.categoryId}
+                onChange={(e) =>
+                  handleFilterChange("categoryId", e.target.value)
+                }
+              >
+                <option value="">All Categories</option>
+
+                {categories.map((category) => (
+                  <option key={category._id} value={category._id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-group">
+              <label htmlFor="filter-product">Product Name</label>
+
+              <select
+                id="filter-product"
+                value={filters.productId}
+                onChange={(e) =>
+                  handleFilterChange("productId", e.target.value)
+                }
+              >
+                <option value="">All Products</option>
+
+                {productOptions.map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {product.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-group">
+              <label htmlFor="filter-location">Location</label>
+
+              <select
+                id="filter-location"
+                value={filters.locationId}
+                onChange={(e) =>
+                  handleFilterChange("locationId", e.target.value)
+                }
+              >
+                <option value="">All Locations</option>
+
+                {locationOptions.map((location) => (
+                  <option key={location.id} value={location.id}>
+                    {location.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-actions">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  className="clear-btn"
+                  onClick={() => setFilters(EMPTY_FILTERS)}
+                >
+                  <X size={16} />
+                  Clear
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="download-btn"
+                onClick={handleDownloadPdf}
+                disabled={filteredStocks.length === 0}
+              >
+                <Download size={16} />
+                Download PDF
+              </button>
+            </div>
+          </div>
+
           {/* Table */}
           <div className="table-card">
-
             <div className="table-header">
               <div>
-                <h2>
-                  Overall Stock
-                </h2>
+                <h2>Overall Stock</h2>
 
                 <span>
-                  {stocks.length} records
+                  {hasActiveFilters
+                    ? `${filteredStocks.length} of ${stocks.length} records`
+                    : `${stocks.length} records`}
                 </span>
               </div>
             </div>
 
             <div className="table-wrapper">
-
               <table>
-
                 <thead>
                   <tr>
                     <th>S.No</th>
@@ -689,160 +762,74 @@ function FinishedMaterialsoverallstock() {
                 </thead>
 
                 <tbody>
-
                   {/* Loading */}
-                  {loading &&
-                  stocks.length === 0 ? (
+                  {loading && stocks.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan="7"
-                        className="empty-row"
-                      >
+                      <td colSpan="7" className="empty-row">
                         Loading...
                       </td>
                     </tr>
-                  ) : stocks.length > 0 ? (
+                  ) : filteredStocks.length > 0 ? (
+                    filteredStocks.map((stock, index) => (
+                      <tr key={stock._id}>
+                        <td>{index + 1}</td>
 
-                    stocks.map(
-                      (stock, index) => (
-                        <tr
-                          key={stock._id}
-                        >
+                        <td>{stock.categoryId?.name || "-"}</td>
 
-                          {/* S.No */}
-                          <td>
-                            {index + 1}
-                          </td>
+                        <td>{stock.productId?.companyName || "-"}</td>
 
-                          {/* Category */}
-                          <td>
-                            {
-                              stock
-                                .categoryId
-                                ?.name ||
-                              "-"
-                            }
-                          </td>
+                        <td>
+                          <strong>{stock.productId?.name || "-"}</strong>
+                        </td>
 
-                          {/* Company Name */}
-                          <td>
-                            {
-                              stock
-                                .productId
-                                ?.companyName ||
-                              "-"
-                            }
-                          </td>
+                        <td>{stock.locationId?.name || "-"}</td>
 
-                          {/* Product */}
-                          <td>
-                            <strong>
-                              {
-                                stock
-                                  .productId
-                                  ?.name ||
-                                "-"
-                              }
-                            </strong>
-                          </td>
+                        <td>
+                          {Object.entries(stock.values || {}).map(
+                            ([key, value]) => (
+                              <div key={key}>
+                                <strong>{key}:</strong> {String(value)}
+                              </div>
+                            )
+                          )}
+                        </td>
 
-                          {/* Location */}
-                          <td>
-                            {
-                              stock
-                                .locationId
-                                ?.name ||
-                              "-"
-                            }
-                          </td>
+                        <td>
+                          <div className="action-buttons">
+                            <button
+                              type="button"
+                              className="edit-btn"
+                              onClick={() => handleEdit(stock)}
+                              title="Edit"
+                            >
+                              <Pencil size={16} />
+                            </button>
 
-                          {/* Values */}
-                          <td>
-                            {Object.entries(
-                              stock.values ||
-                                {}
-                            ).map(
-                              (
-                                [
-                                  key,
-                                  value,
-                                ]
-                              ) => (
-                                <div
-                                  key={key}
-                                >
-                                  <strong>
-                                    {key}:
-                                  </strong>{" "}
-                                  {String(
-                                    value
-                                  )}
-                                </div>
-                              )
-                            )}
-                          </td>
-
-                          {/* Actions */}
-                          <td>
-                            <div className="action-buttons">
-
-                              <button
-                                type="button"
-                                className="edit-btn"
-                                onClick={() =>
-                                  handleEdit(
-                                    stock
-                                  )
-                                }
-                                title="Edit"
-                              >
-                                <Pencil
-                                  size={16}
-                                />
-                              </button>
-
-                              <button
-                                type="button"
-                                className="delete-btn"
-                                onClick={() =>
-                                  openDeleteModal(
-                                    stock
-                                  )
-                                }
-                                title="Delete"
-                              >
-                                <Trash2
-                                  size={16}
-                                />
-                              </button>
-
-                            </div>
-                          </td>
-
-                        </tr>
-                      )
-                    )
-
+                            <button
+                              type="button"
+                              className="delete-btn"
+                              onClick={() => openDeleteModal(stock)}
+                              title="Delete"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
                   ) : (
-
                     <tr>
-                      <td
-                        colSpan="7"
-                        className="empty-row"
-                      >
-                        No overall stock found
+                      <td colSpan="7" className="empty-row">
+                        {hasActiveFilters
+                          ? "Indha filter ku data illa"
+                          : "No overall stock found"}
                       </td>
                     </tr>
-
                   )}
-
                 </tbody>
-
               </table>
-
             </div>
           </div>
-
         </main>
       </div>
 
@@ -851,60 +838,35 @@ function FinishedMaterialsoverallstock() {
         <div
           className="delete-modal-overlay"
           onClick={() =>
-            !loading &&
-            setDeleteModal({
-              show: false,
-              id: null,
-              name: "",
-            })
+            !loading && setDeleteModal({ show: false, id: null, name: "" })
           }
         >
-
           <div
             className="delete-modal"
-            onClick={(event) =>
-              event.stopPropagation()
-            }
+            onClick={(event) => event.stopPropagation()}
           >
-
             <div className="delete-modal-icon">
               <Trash2 size={25} />
             </div>
 
             <div className="delete-modal-content">
-
-              <h3>
-                Delete Overall Stock?
-              </h3>
+              <h3>Delete Overall Stock?</h3>
 
               <p>
-                Are you sure you want to
-                delete{" "}
-                <strong>
-                  {deleteModal.name}
-                </strong>
-                ?
+                Are you sure you want to delete{" "}
+                <strong>{deleteModal.name}</strong>?
               </p>
 
-              <span>
-                This action cannot be
-                undone.
-              </span>
-
+              <span>This action cannot be undone.</span>
             </div>
 
             <div className="delete-modal-actions">
-
               <button
                 type="button"
                 className="delete-cancel-btn"
                 onClick={() =>
                   !loading &&
-                  setDeleteModal({
-                    show: false,
-                    id: null,
-                    name: "",
-                  })
+                  setDeleteModal({ show: false, id: null, name: "" })
                 }
               >
                 Cancel
@@ -919,13 +881,10 @@ function FinishedMaterialsoverallstock() {
                 <Trash2 size={16} />
                 Delete
               </button>
-
             </div>
-
           </div>
         </div>
       )}
-
     </div>
   );
 }

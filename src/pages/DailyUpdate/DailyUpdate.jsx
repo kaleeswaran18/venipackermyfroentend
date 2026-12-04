@@ -53,6 +53,8 @@ function DailyUpdate() {
   // Sent from Overall Stock page: /master/daily-update?location=<id>&company=<id>
   const locationParam = searchParams.get("location");
   const companyParam = searchParams.get("company");
+  const dateParam = searchParams.get("date");
+  const selectedDate = dateParam || getLocalDateKey(new Date());
 
   const [activeTab, setActiveTab] = useState("attendance");
   const [activeConsumptionTab, setActiveConsumptionTab] = useState("item");
@@ -62,7 +64,7 @@ function DailyUpdate() {
   const [error, setError] = useState("");
 
   // =====================================================
-  // FETCH TODAY DAILY HISTORY
+  // FETCH SELECTED DATE DAILY HISTORY
   // =====================================================
 
   const fetchTodayDailyHistory = useCallback(
@@ -75,6 +77,7 @@ function DailyUpdate() {
           params: {
             ...(locationParam && { locationId: locationParam }),
             ...(companyParam && { companyId: companyParam }),
+            date: selectedDate,
           },
         });
 
@@ -93,7 +96,7 @@ function DailyUpdate() {
         if (!silent) setLoading(false);
       }
     },
-    [locationParam, companyParam]
+    [locationParam, companyParam, selectedDate]
   );
 
   useEffect(() => {
@@ -166,14 +169,14 @@ function DailyUpdate() {
   const selectedCategoryName = selectedCategory?.name || "All";
 
   const formattedDate = useMemo(() => {
-    if (!dailyHistory?.date) return "-";
-
-    return new Date(dailyHistory.date).toLocaleDateString("en-IN", {
+    if (!selectedDate) return "-";
+    const [year, month, day] = selectedDate.split("-").map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     });
-  }, [dailyHistory]);
+  }, [selectedDate]);
 
   // =====================================================
   // SAVE ENTRY (popup submit)
@@ -226,7 +229,7 @@ function DailyUpdate() {
 
       <div className="daily-update-header">
         <div>
-          <h1>Update Today's Data</h1>
+          <h1>Update {formattedDate} Data</h1>
 
           <div className="daily-update-meta">
             <div>
@@ -285,6 +288,7 @@ function DailyUpdate() {
           userNameMap={userNameMap}
           locationName={selectedLocationName}
           dateLabel={formattedDate}
+          selectedDate={selectedDate}
         />
       )}
 
@@ -531,6 +535,7 @@ function AttendanceSection({
   userNameMap,
   locationName,
   dateLabel,
+  selectedDate,
 }) {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [attendanceLoading, setAttendanceLoading] = useState(true);
@@ -543,7 +548,9 @@ function AttendanceSection({
 
       // Fetch the weekly attendance documents. Each employee's day record
       // contains workLocationId, which is the actual location for that day.
-      const response = await api.get("/employee-attendance");
+      const response = await api.get("/employee-attendance", {
+        params: { date: selectedDate },
+      });
       const payload = response.data?.data ?? response.data;
       const records = Array.isArray(payload)
         ? payload
@@ -568,7 +575,7 @@ function AttendanceSection({
     } finally {
       setAttendanceLoading(false);
     }
-  }, []);
+  }, [selectedDate]);
 
   useEffect(() => {
     fetchAttendance();
@@ -577,7 +584,7 @@ function AttendanceSection({
   const todayEmployees = useMemo(() => {
     if (!selectedLocationId) return [];
 
-    const todayKey = getLocalDateKey(new Date());
+    const selectedDateKey = selectedDate;
     const employeeMap = new Map();
 
     attendanceRecords.forEach((weeklyRecord) => {
@@ -593,7 +600,7 @@ function AttendanceSection({
             "Unknown Employee";
 
           (employeeRecord.days || []).forEach((day) => {
-            if (getLocalDateKey(day.date) !== todayKey) return;
+            if (getLocalDateKey(day.date) !== selectedDateKey) return;
 
             // IMPORTANT: use only workLocationId, never permanentLocationId.
             if (getRefId(day.workLocationId) !== String(selectedLocationId)) return;
@@ -601,7 +608,7 @@ function AttendanceSection({
             const status = String(day.status || "").trim().toLowerCase();
             if (!["working", "leave", "permission"].includes(status)) return;
 
-            const uniqueKey = `${employeeId || employeeName}-${todayKey}`;
+            const uniqueKey = `${employeeId || employeeName}-${selectedDateKey}`;
             employeeMap.set(uniqueKey, {
               id: uniqueKey,
               name: employeeName,
@@ -617,7 +624,7 @@ function AttendanceSection({
     });
 
     return Array.from(employeeMap.values());
-  }, [attendanceRecords, selectedLocationId]);
+  }, [attendanceRecords, selectedLocationId, selectedDate]);
 
   const workingEmployees = todayEmployees.filter((item) => item.status === "working");
   const leaveEmployees = todayEmployees.filter((item) => item.status === "leave");
