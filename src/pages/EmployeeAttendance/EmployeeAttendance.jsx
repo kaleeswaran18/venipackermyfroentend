@@ -789,6 +789,7 @@ const currentWeekAttendance = useMemo(() => {
       Leave: 0,
       Permission: 0,
       Absent: 0,
+      otHours: 0,
     };
 
     filteredEmployees.forEach(
@@ -800,6 +801,12 @@ const currentWeekAttendance = useMemo(() => {
           counts[status] !== undefined
         ) {
           counts[status] += 1;
+        }
+
+        const dayDetails = employee.details?.[dayKey];
+
+        if (dayDetails?.otApplicable) {
+          counts.otHours += Number(dayDetails.otHours || 0);
         }
       }
     );
@@ -1861,6 +1868,10 @@ const currentWeekAttendance = useMemo(() => {
                         </th>
 
                         <th>
+                          OT Hours
+                        </th>
+
+                        <th>
                           Total
                         </th>
 
@@ -1934,6 +1945,10 @@ const currentWeekAttendance = useMemo(() => {
                                 {
                                   summary.Absent
                                 }
+                              </td>
+
+                              <td>
+                                {summary.otHours} hrs
                               </td>
 
                               <td>
