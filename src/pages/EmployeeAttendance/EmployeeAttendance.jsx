@@ -790,6 +790,7 @@ const currentWeekAttendance = useMemo(() => {
       Permission: 0,
       Absent: 0,
       otHours: 0,
+      advanceAmount: 0,
     };
 
     filteredEmployees.forEach(
@@ -808,6 +809,8 @@ const currentWeekAttendance = useMemo(() => {
         if (dayDetails?.otApplicable) {
           counts.otHours += Number(dayDetails.otHours || 0);
         }
+
+        counts.advanceAmount += Number(dayDetails?.advanceAmount || 0);
       }
     );
 
@@ -1872,6 +1875,10 @@ const currentWeekAttendance = useMemo(() => {
                         </th>
 
                         <th>
+                          Advance (₹)
+                        </th>
+
+                        <th>
                           Total
                         </th>
 
@@ -1949,6 +1956,10 @@ const currentWeekAttendance = useMemo(() => {
 
                               <td>
                                 {summary.otHours} hrs
+                              </td>
+
+                              <td>
+                                ₹{summary.advanceAmount.toLocaleString("en-IN")}
                               </td>
 
                               <td>
