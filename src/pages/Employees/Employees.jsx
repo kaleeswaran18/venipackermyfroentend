@@ -315,7 +315,7 @@ function Employees() {
       showToast(
         "error",
         "Working Category Required",
-        "Please enter working category."
+        "Please select working category."
       );
 
       return false;
@@ -939,13 +939,22 @@ function Employees() {
                     </label>
 
                     <div className="employee-input-wrapper">
-                      <input
-                        type="text"
+                      <select
                         name="workingCategory"
                         value={formData.workingCategory}
                         onChange={handleChange}
-                        placeholder="Enter working category"
-                      />
+                      >
+                        <option value="">Select Category</option>
+                        <option value="Cutter">Cutter</option>
+                        <option value="Nailer">Nailer</option>
+                        <option value="Sandring">Sandring</option>
+                        <option value="Plainer">Plainer</option>
+                        <option value="Helper (M)">Helper (M)</option>
+                        <option value="Helper (L)">Helper (L)</option>
+                        <option value="Mcity">Mcity</option>
+                        <option value="Onsite Packing">Onsite Packing</option>
+                        <option value="Others">Others</option>
+                      </select>
                     </div>
                   </div>
 
