@@ -53,6 +53,7 @@ function Employees() {
     phone: "",
     permanentLocationId: "",
     joiningDate: "",
+    workingCategory: "",
     dailyWage: "",
     isActive: true,
   });
@@ -247,6 +248,7 @@ function Employees() {
       phone: "",
       permanentLocationId: "",
       joiningDate: "",
+      workingCategory: "",
       dailyWage: "",
       isActive: true,
     });
@@ -309,6 +311,16 @@ function Employees() {
       return false;
     }
 
+    if (!formData.workingCategory.trim()) {
+      showToast(
+        "error",
+        "Working Category Required",
+        "Please enter working category."
+      );
+
+      return false;
+    }
+
     if (
       formData.dailyWage === "" ||
       Number(formData.dailyWage) < 0
@@ -345,6 +357,7 @@ function Employees() {
         permanentLocationId:
           formData.permanentLocationId,
         joiningDate: formData.joiningDate,
+        workingCategory: formData.workingCategory.trim(),
         dailyWage: Number(formData.dailyWage),
         isActive: formData.isActive,
       };
@@ -435,6 +448,8 @@ function Employees() {
       joiningDate: employee.joiningDate
         ? employee.joiningDate.split("T")[0]
         : "",
+
+      workingCategory: employee.workingCategory || "",
 
       dailyWage:
         employee.dailyWage ?? "",
@@ -915,6 +930,25 @@ function Employees() {
                     </div>
                   </div>
 
+                  {/* Working Category */}
+
+                  <div className="employee-form-group">
+                    <label>
+                      Working Category{" "}
+                      <span>*</span>
+                    </label>
+
+                    <div className="employee-input-wrapper">
+                      <input
+                        type="text"
+                        name="workingCategory"
+                        value={formData.workingCategory}
+                        onChange={handleChange}
+                        placeholder="Enter working category"
+                      />
+                    </div>
+                  </div>
+
                   {/* Daily Wage */}
 
                   <div className="employee-form-group">
@@ -1147,6 +1181,7 @@ function Employees() {
                     <th>Phone</th>
                     <th>Permanent Location</th>
                     <th>Joining Date</th>
+                    <th>Working Category</th>
                     <th>Daily Wage</th>
                     <th>Status</th>
                     <th>Action</th>
@@ -1158,7 +1193,7 @@ function Employees() {
                   {loading ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={9}
                         className="employee-empty-state"
                       >
                         Loading employees...
@@ -1215,6 +1250,12 @@ function Employees() {
                             {formatDate(
                               employee.joiningDate
                             )}
+                          </td>
+
+                          {/* Working Category */}
+
+                          <td>
+                            {employee.workingCategory || "-"}
                           </td>
 
                           {/* Daily Wage */}
@@ -1309,7 +1350,7 @@ function Employees() {
                   ) : (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={9}
                         className="employee-empty-state"
                       >
                         No employees found.
