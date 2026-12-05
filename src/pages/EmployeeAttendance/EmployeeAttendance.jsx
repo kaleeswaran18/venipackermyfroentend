@@ -867,10 +867,9 @@ const currentWeekAttendance = useMemo(() => {
     date,
     dayKey
   ) => {
-    const existingDetails = {
-      ...(employee.details?.[dayKey] ||
-        createEmptyDetails()),
-    };
+    const existingDetails =
+      employee.details?.[dayKey] ||
+      createEmptyDetails();
 
     setEditingAttendance({
       employeeId: employee.id,
@@ -885,9 +884,16 @@ const currentWeekAttendance = useMemo(() => {
 
       dayKey,
 
-      status: existingStatus,
+      status:
+        STATUS_OPTIONS.includes(
+          employee.attendance[dayKey]
+        )
+          ? employee.attendance[dayKey]
+          : "Working",
 
-      details: existingDetails,
+      details: {
+        ...existingDetails,
+      },
     });
   };
 
@@ -2380,10 +2386,14 @@ const currentWeekAttendance = useMemo(() => {
                     editingAttendance.status
                   }
                   onChange={(event) =>
-                    setEditingAttendance((current) => ({
-                      ...current,
-                      status: event.target.value,
-                    }))
+                    setEditingAttendance(
+                      (current) => ({
+                        ...current,
+                        status:
+                          event.target
+                            .value,
+                      })
+                    )
                   }
                   disabled={saving}
                 >
@@ -2577,48 +2587,22 @@ const currentWeekAttendance = useMemo(() => {
                   Punch In
                 </span>
 
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    width: "100%",
-                  }}
-                >
-                  <input
-                    type="time"
-                    value={
-                      editingAttendance
-                        .details
-                        .punchIn
-                    }
-                    onChange={(event) =>
-                      handleEditChange(
-                        "punchIn",
-                        event.target.value
-                      )
-                    }
-                    disabled={saving}
-                    style={{ flex: 1, minWidth: 0 }}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleEditChange("punchIn", "08:30")
-                    }
-                    disabled={saving}
-                    style={{
-                      whiteSpace: "nowrap",
-                      padding: "7px 10px",
-                      fontSize: "12px",
-                      borderRadius: "6px",
-                      cursor: saving ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    8:30 AM
-                  </button>
-                </div>
+                <input
+                  type="time"
+                  value={
+                    editingAttendance
+                      .details
+                      .punchIn
+                  }
+                  onChange={(event) =>
+                    handleEditChange(
+                      "punchIn",
+                      event.target
+                        .value
+                    )
+                  }
+                  disabled={saving}
+                />
 
               </div>
 
@@ -2631,48 +2615,22 @@ const currentWeekAttendance = useMemo(() => {
                   Punch Out
                 </span>
 
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    width: "100%",
-                  }}
-                >
-                  <input
-                    type="time"
-                    value={
-                      editingAttendance
-                        .details
-                        .punchOut
-                    }
-                    onChange={(event) =>
-                      handleEditChange(
-                        "punchOut",
-                        event.target.value
-                      )
-                    }
-                    disabled={saving}
-                    style={{ flex: 1, minWidth: 0 }}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleEditChange("punchOut", "19:30")
-                    }
-                    disabled={saving}
-                    style={{
-                      whiteSpace: "nowrap",
-                      padding: "7px 10px",
-                      fontSize: "12px",
-                      borderRadius: "6px",
-                      cursor: saving ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    7:30 PM
-                  </button>
-                </div>
+                <input
+                  type="time"
+                  value={
+                    editingAttendance
+                      .details
+                      .punchOut
+                  }
+                  onChange={(event) =>
+                    handleEditChange(
+                      "punchOut",
+                      event.target
+                        .value
+                    )
+                  }
+                  disabled={saving}
+                />
 
               </div>
 
