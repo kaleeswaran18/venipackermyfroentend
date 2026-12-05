@@ -884,13 +884,24 @@ const currentWeekAttendance = useMemo(() => {
     const defaultPunchTimes =
       getDefaultPunchTimes(employee.location);
 
-    const punchIn =
-      existingDetails.punchIn ||
-      defaultPunchTimes.punchIn;
+    const currentStatus =
+      STATUS_OPTIONS.includes(
+        employee.attendance[dayKey]
+      )
+        ? employee.attendance[dayKey]
+        : "Working";
 
-    const punchOut =
-      existingDetails.punchOut ||
-      defaultPunchTimes.punchOut;
+    const isLeave = currentStatus === "Leave";
+
+    const punchIn = isLeave
+      ? ""
+      : existingDetails.punchIn ||
+        defaultPunchTimes.punchIn;
+
+    const punchOut = isLeave
+      ? ""
+      : existingDetails.punchOut ||
+        defaultPunchTimes.punchOut;
 
     setEditingAttendance({
       employeeId: employee.id,
@@ -905,24 +916,25 @@ const currentWeekAttendance = useMemo(() => {
 
       dayKey,
 
-      status:
-        STATUS_OPTIONS.includes(
-          employee.attendance[dayKey]
-        )
-          ? employee.attendance[dayKey]
-          : "Working",
+      status: currentStatus,
 
-      details: {
-        ...existingDetails,
-        workCategory:
-          existingDetails.workCategory ||
-          employee.workingCategory ||
-          "",
-        punchIn,
-        punchOut,
-        workingHours:
-          calculateWorkingHours(punchIn, punchOut),
-      },
+      details: isLeave
+        ? {
+            ...createEmptyDetails(),
+            advanceAmount: "",
+            otHours: "",
+          }
+        : {
+            ...existingDetails,
+            workCategory:
+              existingDetails.workCategory ||
+              employee.workingCategory ||
+              "",
+            punchIn,
+            punchOut,
+            workingHours:
+              calculateWorkingHours(punchIn, punchOut),
+          },
     });
   };
 
@@ -961,6 +973,30 @@ const currentWeekAttendance = useMemo(() => {
         };
       }
     );
+  };
+
+
+  const handleStatusChange = (status) => {
+    setEditingAttendance((current) => {
+      if (!current) return current;
+
+      if (status === "Leave") {
+        return {
+          ...current,
+          status,
+          details: {
+            ...createEmptyDetails(),
+            advanceAmount: "",
+            otHours: "",
+          },
+        };
+      }
+
+      return {
+        ...current,
+        status,
+      };
+    });
   };
 
 
@@ -2415,13 +2451,8 @@ const currentWeekAttendance = useMemo(() => {
                     editingAttendance.status
                   }
                   onChange={(event) =>
-                    setEditingAttendance(
-                      (current) => ({
-                        ...current,
-                        status:
-                          event.target
-                            .value,
-                      })
+                    handleStatusChange(
+                      event.target.value
                     )
                   }
                   disabled={saving}
