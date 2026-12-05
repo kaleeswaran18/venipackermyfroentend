@@ -862,6 +862,16 @@ const currentWeekAttendance = useMemo(() => {
      OPEN EDIT
   ========================================================= */
 
+  const getDefaultPunchTimes = (locationId) => {
+    const locationName = getLocationName(locationId)
+      .trim()
+      .toUpperCase();
+
+    return locationName === "KAK"
+      ? { punchIn: "08:00", punchOut: "19:00" }
+      : { punchIn: "08:30", punchOut: "19:30" };
+  };
+
   const openEdit = (
     employee,
     date,
@@ -870,6 +880,17 @@ const currentWeekAttendance = useMemo(() => {
     const existingDetails =
       employee.details?.[dayKey] ||
       createEmptyDetails();
+
+    const defaultPunchTimes =
+      getDefaultPunchTimes(employee.location);
+
+    const punchIn =
+      existingDetails.punchIn ||
+      defaultPunchTimes.punchIn;
+
+    const punchOut =
+      existingDetails.punchOut ||
+      defaultPunchTimes.punchOut;
 
     setEditingAttendance({
       employeeId: employee.id,
@@ -893,6 +914,14 @@ const currentWeekAttendance = useMemo(() => {
 
       details: {
         ...existingDetails,
+        workCategory:
+          existingDetails.workCategory ||
+          employee.workingCategory ||
+          "",
+        punchIn,
+        punchOut,
+        workingHours:
+          calculateWorkingHours(punchIn, punchOut),
       },
     });
   };
@@ -914,16 +943,16 @@ const currentWeekAttendance = useMemo(() => {
         };
 
         if (
-          (field === "punchIn" ||
-            field === "punchOut") &&
-          details.punchIn &&
-          details.punchOut
+          field === "punchIn" ||
+          field === "punchOut"
         ) {
           details.workingHours =
-            calculateWorkingHours(
-              details.punchIn,
-              details.punchOut
-            );
+            details.punchIn && details.punchOut
+              ? calculateWorkingHours(
+                  details.punchIn,
+                  details.punchOut
+                )
+              : 0;
         }
 
         return {
@@ -2599,7 +2628,12 @@ const currentWeekAttendance = useMemo(() => {
                     <button
                       type="button"
                       onClick={() =>
-                        handleEditChange("punchIn", "08:30")
+                        handleEditChange(
+                          "punchIn",
+                          getDefaultPunchTimes(
+                            editingAttendance.permanentLocationId
+                          ).punchIn
+                        )
                       }
                       disabled={saving}
                       style={{
@@ -2613,7 +2647,11 @@ const currentWeekAttendance = useMemo(() => {
                         cursor: saving ? "not-allowed" : "pointer",
                       }}
                     >
-                      08:30 AM
+                      {getDefaultPunchTimes(
+                        editingAttendance.permanentLocationId
+                      ).punchIn === "08:00"
+                        ? "08:00 AM"
+                        : "08:30 AM"}
                     </button>
                   )}
                 </div>
@@ -2658,7 +2696,12 @@ const currentWeekAttendance = useMemo(() => {
                     <button
                       type="button"
                       onClick={() =>
-                        handleEditChange("punchOut", "19:30")
+                        handleEditChange(
+                          "punchOut",
+                          getDefaultPunchTimes(
+                            editingAttendance.permanentLocationId
+                          ).punchOut
+                        )
                       }
                       disabled={saving}
                       style={{
@@ -2672,7 +2715,11 @@ const currentWeekAttendance = useMemo(() => {
                         cursor: saving ? "not-allowed" : "pointer",
                       }}
                     >
-                      07:30 PM
+                      {getDefaultPunchTimes(
+                        editingAttendance.permanentLocationId
+                      ).punchOut === "19:00"
+                        ? "07:00 PM"
+                        : "07:30 PM"}
                     </button>
                   )}
                 </div>
