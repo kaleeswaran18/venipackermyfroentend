@@ -519,16 +519,35 @@ function EmployeeSalary() {
   // =======================================================
 
   const employeesWithAttendance = useMemo(() => {
-    return mappedEmployees.map(
-      (employee) => ({
-        ...employee,
+    return mappedEmployees.map((employee) => {
+      const attendance = getEmployeeAttendance(
+        employee.employeeObjectId
+      );
 
-        attendance:
-          getEmployeeAttendance(
-            employee.employeeObjectId
-          ),
-      })
-    );
+      // Use the latest attendance records as the source of truth
+      // for advances, including advances entered on Leave days.
+      const attendanceDays = Object.values(attendance);
+
+      const attendanceAdvance = attendanceDays.reduce(
+        (total, day) => total + Number(day.advance || 0),
+        0
+      );
+
+      const advance =
+        attendanceDays.length > 0
+          ? attendanceAdvance
+          : employee.advance;
+
+      return {
+        ...employee,
+        attendance,
+        advance,
+        finalPayable: Math.max(
+          Number(employee.grossSalary || 0) - advance,
+          0
+        ),
+      };
+    });
   }, [
     mappedEmployees,
     attendanceData,
