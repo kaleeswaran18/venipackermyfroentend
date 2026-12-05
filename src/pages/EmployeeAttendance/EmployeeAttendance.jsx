@@ -2583,9 +2583,40 @@ const currentWeekAttendance = useMemo(() => {
 
               <div className="attendance-detail-item">
 
-                <span>
-                  Punch In
-                </span>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                  }}
+                >
+                  <span>
+                    Punch In
+                  </span>
+
+                  {editingAttendance.status === "Working" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleEditChange("punchIn", "08:30")
+                      }
+                      disabled={saving}
+                      style={{
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "6px",
+                        padding: "4px 10px",
+                        background: "#eff6ff",
+                        color: "#1d4ed8",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: saving ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      08:30 AM
+                    </button>
+                  )}
+                </div>
 
                 <input
                   type="time"
@@ -2611,9 +2642,40 @@ const currentWeekAttendance = useMemo(() => {
 
               <div className="attendance-detail-item">
 
-                <span>
-                  Punch Out
-                </span>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                  }}
+                >
+                  <span>
+                    Punch Out
+                  </span>
+
+                  {editingAttendance.status === "Working" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleEditChange("punchOut", "19:30")
+                      }
+                      disabled={saving}
+                      style={{
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "6px",
+                        padding: "4px 10px",
+                        background: "#eff6ff",
+                        color: "#1d4ed8",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: saving ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      07:30 PM
+                    </button>
+                  )}
+                </div>
 
                 <input
                   type="time"
