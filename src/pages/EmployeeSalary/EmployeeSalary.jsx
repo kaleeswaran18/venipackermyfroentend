@@ -1318,6 +1318,10 @@ function EmployeeSalary() {
                     </th>
 
                     <th>
+                      Daily Wage (₹)
+                    </th>
+
+                    <th>
                       Working Days
                     </th>
 
@@ -1366,7 +1370,7 @@ function EmployeeSalary() {
                   {loading ? (
                     <tr>
                       <td
-                        colSpan={12}
+                        colSpan={13}
                         className="salary-empty-state"
                       >
                         Loading salary data...
@@ -1405,6 +1409,12 @@ function EmployeeSalary() {
 
                             </div>
 
+                          </td>
+
+                          <td>
+                            ₹ {employee.dailyWage.toLocaleString(
+                              "en-IN"
+                            )}
                           </td>
 
                           <td>
@@ -1514,7 +1524,7 @@ function EmployeeSalary() {
                     <tr>
 
                       <td
-                        colSpan={12}
+                        colSpan={13}
                         className="salary-empty-state"
                       >
                         No employees found.
