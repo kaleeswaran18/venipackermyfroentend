@@ -63,6 +63,30 @@ const getEmptyAttendance = (date) => ({
   advances: [],
 });
 
+// Calculate total working hours from Punch In and Punch Out (24-hour time).
+const calculateWorkingHours = (punchIn, punchOut) => {
+  if (!punchIn || !punchOut) return 0;
+
+  const [inHours, inMinutes] = punchIn.split(":").map(Number);
+  const [outHours, outMinutes] = punchOut.split(":").map(Number);
+
+  if (
+    [inHours, inMinutes, outHours, outMinutes].some((value) =>
+      !Number.isFinite(value)
+    )
+  ) {
+    return 0;
+  }
+
+  const startMinutes = inHours * 60 + inMinutes;
+  let endMinutes = outHours * 60 + outMinutes;
+
+  // Support shifts that continue past midnight.
+  if (endMinutes < startMinutes) endMinutes += 24 * 60;
+
+  return Number(((endMinutes - startMinutes) / 60).toFixed(2));
+};
+
 const formatMonth = (date) =>
   date.toLocaleDateString("en-IN", {
     month: "long",
@@ -326,10 +350,21 @@ function StaffAttendance() {
   // ==========================================
 
   const handleFieldChange = (field, value) => {
-    setAttendance((previous) => ({
-      ...previous,
-      [field]: value,
-    }));
+    setAttendance((previous) => {
+      const updatedAttendance = {
+        ...previous,
+        [field]: value,
+      };
+
+      if (field === "punchIn" || field === "punchOut") {
+        updatedAttendance.workingHours = calculateWorkingHours(
+          updatedAttendance.punchIn,
+          updatedAttendance.punchOut
+        );
+      }
+
+      return updatedAttendance;
+    });
   };
 
   // ==========================================
@@ -1176,15 +1211,11 @@ console.log("FINAL API PAYLOAD:", payload.advances);
                     <input
                       type="number"
                       min="0"
-                      step="0.5"
+                      step="0.01"
                       value={attendance.workingHours ?? 0}
                       disabled={!isEditable}
-                      onChange={(event) =>
-                        handleFieldChange(
-                          "workingHours",
-                          event.target.value
-                        )
-                      }
+                      readOnly
+                      title="Working hours are calculated automatically from Punch In and Punch Out."
                     />
                   </div>
 
