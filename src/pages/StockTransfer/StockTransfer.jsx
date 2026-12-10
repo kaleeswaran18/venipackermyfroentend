@@ -79,7 +79,20 @@ function StockTransfer() {
         api.get("/item-categories"),
         api.get("/opening-stock"),
       ]);
-      setLocations(getArray(locationRes).filter((item) => item.isActive));
+      const activeLocations = getArray(locationRes).filter((item) => item.isActive);
+      const officeLocation = activeLocations.find(
+        (location) => location.name?.trim().toUpperCase() === "OFFICE"
+      );
+
+      setLocations(activeLocations);
+      setForm((previous) => ({
+        ...previous,
+        fromLocation: officeLocation?._id || "",
+        toLocation:
+          officeLocation && previous.toLocation === officeLocation._id
+            ? ""
+            : previous.toLocation,
+      }));
       setCategories(getArray(categoryRes).filter((item) => item.isActive));
       setOpeningStock(getArray(stockRes));
     } catch (error) {
@@ -128,12 +141,11 @@ function StockTransfer() {
   const setField = (field, value) =>
     setForm((previous) => ({ ...previous, [field]: value }));
 
-  const handleFromLocation = (value) => {
-    setForm((previous) => ({
-      ...EMPTY_FORM,
-      fromLocation: value,
-      toLocation: previous.toLocation === value ? "" : previous.toLocation,
-    }));
+  const resetForm = () => {
+    const officeLocation = locations.find(
+      (location) => location.name?.trim().toUpperCase() === "OFFICE"
+    );
+    setForm({ ...EMPTY_FORM, fromLocation: officeLocation?._id || "" });
   };
 
   const handleTypeSelect = (value) => {
@@ -243,7 +255,7 @@ function StockTransfer() {
       setSaving(true);
       await api.post("/stock-transfers", payload);
       showToast("success", "Stock transferred successfully.");
-      setForm(EMPTY_FORM);
+      resetForm();
       await Promise.all([loadMasterData(), loadTransfers()]);
     } catch (error) {
       console.error("Create stock transfer:", error);
@@ -413,7 +425,7 @@ function StockTransfer() {
                 <select
                   id="st-from"
                   value={form.fromLocation}
-                  onChange={(event) => handleFromLocation(event.target.value)}
+                  disabled
                   required
                 >
                   <option value="">Select From Location</option>
@@ -578,6 +590,8 @@ function StockTransfer() {
                         >
                           <option value="kg">Kilogram (kg)</option>
                           <option value="pcs">Pieces (pcs)</option>
+                          <option value="pkt">Packet (pkt)</option>
+                          <option value="roll">Roll (roll)</option>
                         </select>
                       </div>
                     </div>
@@ -597,7 +611,7 @@ function StockTransfer() {
               />
             </div>
             <div className="st-form-actions">
-              <button type="button" className="st-cancel-btn" onClick={() => setForm(EMPTY_FORM)} disabled={saving}>
+              <button type="button" className="st-cancel-btn" onClick={resetForm} disabled={saving}>
                 Clear
               </button>
               <button type="submit" className="st-primary-btn" disabled={saving || loading || !selectedStock}>
