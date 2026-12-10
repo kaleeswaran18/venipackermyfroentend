@@ -710,9 +710,20 @@ function NewPurchase() {
   const buildStockRemarks = (rows) => {
     if (!rows.length) return "";
     return rows.map((row, index) => {
-      const typeLabel = row.type === "item" ? "Items" : row.type === "nail" ? "Nail" : "Consumable";
-      const size = row.category === "New Item" && row.sizeLabel ? ` (${row.sizeLabel})` : "";
-      return `${index + 1}. ${typeLabel} | ${row.category} | ${row.name}${size} | Qty: ${row.quantity} ${row.unit} | CFT: ${row.cft ? Number(row.cft).toFixed(4) : "-"} | CBM: ${row.cubicMeter ? Number(row.cubicMeter).toFixed(4) : "-"} | Rate: ₹${Number(row.rate || 0).toFixed(2)} | Amount: ₹${Number(row.amount || 0).toFixed(2)}`;
+      const typeLabel =
+        row.type === "item"
+          ? row.category === "New Item" ? "New Item" : "Used Item"
+          : row.type === "nail" ? "Nail" : "Consumable";
+      const size =
+        row.category === "New Item" && row.sizeLabel
+          ? ` (${row.sizeLabel})`
+          : "";
+      const rateUnit =
+        row.category === "New Item" || row.unit === "pcs"
+          ? "piece"
+          : row.unit || "unit";
+
+      return `${index + 1}. ${typeLabel} ${row.name}${size} rate of ${rateUnit} ₹${Number(row.rate || 0).toFixed(2)}`;
     }).join("\\n");
   };
 
