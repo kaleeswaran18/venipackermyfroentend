@@ -1893,6 +1893,12 @@ const OpeningStock = () => {
                           <option value="pcs">
                             Pieces (pcs)
                           </option>
+                          <option value="pkt">
+                            packet (pkt)
+                          </option>
+                          <option value="roll">
+                            roll (roll)
+                          </option>
                         </select>
                       </div>
                     </>
@@ -2006,6 +2012,12 @@ const OpeningStock = () => {
 
                           <option value="pcs">
                             Pieces (pcs)
+                          </option>
+                           <option value="pkt">
+                            packet (pkt)
+                          </option>
+                          <option value="roll">
+                            roll (roll)
                           </option>
                         </select>
                       </div>
