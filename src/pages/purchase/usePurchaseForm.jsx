@@ -357,6 +357,26 @@ export default function usePurchaseForm(purchaseId) {
     }));
   };
 
+  // Restore a tab-specific stock editor draft without clearing other purchase fields.
+  const restoreStockDraft = (draft) => {
+    if (!draft) return;
+    setForm((current) => ({
+      ...current,
+      type: draft.type || "item",
+      category: draft.category || "",
+      referenceId: draft.referenceId || "",
+      quantity: draft.quantity ?? "",
+      unit: draft.unit || "kg",
+      cft: draft.cft ?? "",
+      cubicMeter: draft.cubicMeter ?? "",
+    }));
+    setPieces(
+      draft.pieces?.length
+        ? draft.pieces.map((piece) => ({ ...piece }))
+        : [createPiece()]
+    );
+  };
+
   // ---------- pieces ----------
   const handlePieceSizeChange = (id, pieceSizeId) => {
     const selectedSize = pieceSizes.find(
@@ -613,6 +633,7 @@ export default function usePurchaseForm(purchaseId) {
     handleTypeChange,
     handleCategoryChange,
     handleItemChange,
+    restoreStockDraft,
     handlePieceSizeChange,
     handlePieceChange,
     addPiece,

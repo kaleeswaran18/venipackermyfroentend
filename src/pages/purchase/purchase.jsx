@@ -13,6 +13,7 @@ import {
   AlertCircle,
   CreditCard,
   Pencil,
+  Check,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
@@ -436,6 +437,7 @@ function NewPurchase() {
     handleTypeChange,
     handleCategoryChange,
     handleItemChange,
+    restoreStockDraft,
     handlePieceSizeChange,
     handlePieceChange,
     addPiece,
@@ -446,6 +448,165 @@ function NewPurchase() {
     handleReset,
     handleSubmit,
   } = usePurchaseForm(id);
+
+  // Each tab keeps its own unsaved editor values until the user adds them to the list.
+  const [stockTab, setStockTab] = useState("item");
+  const [itemMode, setItemMode] = useState("newitem");
+  const [draftStockRows, setDraftStockRows] = useState([]);
+  const [editingStockRowId, setEditingStockRowId] = useState(null);
+  const stockDraftsRef = useRef({});
+
+  const normalizeCategoryName = (value) =>
+    String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  const getEditorKey = (type, mode = itemMode) =>
+    type === "item" ? `item_${mode}` : type;
+
+  const getCategoryId = (mode) =>
+    itemCategories.find(
+      (entry) => normalizeCategoryName(entry.name) === mode
+    )?._id || "";
+
+  const saveCurrentStockDraft = () => {
+    const key = getEditorKey(stockTab, itemMode);
+    stockDraftsRef.current[key] = {
+      type: stockTab,
+      category: stockTab === "item" ? (form.category || getCategoryId(itemMode)) : "",
+      referenceId: form.referenceId,
+      quantity: form.quantity,
+      unit: form.unit,
+      cft: form.cft,
+      cubicMeter: form.cubicMeter,
+      pieces: pieces.map((piece) => ({ ...piece })),
+    };
+  };
+
+  const setPurchaseType = (type) => {
+    saveCurrentStockDraft();
+    const nextMode = type === "item" ? itemMode : "useditem";
+    const key = getEditorKey(type, nextMode);
+    const saved = stockDraftsRef.current[key];
+    setStockTab(type);
+    restoreStockDraft(saved || {
+      type,
+      category: type === "item" ? getCategoryId(nextMode) : "",
+      referenceId: "",
+      quantity: "",
+      unit: "kg",
+      cft: "",
+      cubicMeter: "",
+      pieces: [],
+    });
+  };
+
+  const setItemCategory = (mode) => {
+    saveCurrentStockDraft();
+    const key = getEditorKey("item", mode);
+    const saved = stockDraftsRef.current[key];
+    setItemMode(mode);
+    setStockTab("item");
+    restoreStockDraft(saved || {
+      type: "item",
+      category: getCategoryId(mode),
+      referenceId: "",
+      quantity: "",
+      unit: "kg",
+      cft: "",
+      cubicMeter: "",
+      pieces: [],
+    });
+  };
+
+  useEffect(() => {
+    setStockTab(form.type || "item");
+    const selected = itemCategories.find(
+      (entry) => String(entry._id) === String(form.category)
+    );
+    if (selected) {
+      const key = normalizeCategoryName(selected.name);
+      if (key === "newitem" || key === "useditem") setItemMode(key);
+    }
+  }, [form.type, form.category, itemCategories]);
+
+  const selectedStockItem = itemOptions.find(
+    (entry) => String(entry._id) === String(form.referenceId)
+  );
+
+  const addStockRow = () => {
+    if (!form.referenceId) {
+      window.alert("Please select an item.");
+      return;
+    }
+
+    const newItemRow = isItem && isNewItem;
+    if (newItemRow && !pieces.some((piece) => Number(piece.count || 0) > 0)) {
+      window.alert("Please add at least one piece count.");
+      return;
+    }
+    if (!newItemRow && Number(form.quantity || 0) <= 0) {
+      window.alert("Please enter a quantity greater than 0.");
+      return;
+    }
+
+    const row = {
+      id: editingStockRowId || `${Date.now()}-${Math.random()}`,
+      type: stockTab,
+      category: stockTab === "item" ? (itemMode === "newitem" ? "New Item" : "Used Item") : "-",
+      referenceId: form.referenceId,
+      name: selectedStockItem?.name || "Selected item",
+      quantity: newItemRow
+        ? pieces.reduce((sum, piece) => sum + Number(piece.count || 0), 0)
+        : Number(form.quantity || 0),
+      unit: newItemRow ? "pcs" : form.unit,
+      cft: newItemRow ? pieceTotals.cft : 0,
+      cubicMeter: newItemRow ? pieceTotals.cubicMeter : 0,
+      pieces: newItemRow ? pieces.map((piece) => ({ ...piece })) : [],
+    };
+
+    setDraftStockRows((current) =>
+      editingStockRowId
+        ? current.map((entry) => entry.id === editingStockRowId ? row : entry)
+        : [...current, row]
+    );
+    setEditingStockRowId(null);
+    const activeKey = getEditorKey(stockTab, itemMode);
+    stockDraftsRef.current[activeKey] = {
+      type: stockTab,
+      category: stockTab === "item" ? getCategoryId(itemMode) : "",
+      referenceId: "",
+      quantity: "",
+      unit: "kg",
+      cft: "",
+      cubicMeter: "",
+      pieces: [],
+    };
+    restoreStockDraft(stockDraftsRef.current[activeKey]);
+  };
+
+  const editStockRow = (row) => {
+    saveCurrentStockDraft();
+    const mode = row.type === "item"
+      ? (row.category === "New Item" ? "newitem" : "useditem")
+      : itemMode;
+    setStockTab(row.type);
+    setItemMode(mode);
+    setEditingStockRowId(row.id);
+    restoreStockDraft({
+      type: row.type,
+      category: row.type === "item" ? getCategoryId(mode) : "",
+      referenceId: row.referenceId,
+      quantity: row.quantity,
+      unit: row.unit || "kg",
+      cft: row.cft || "",
+      cubicMeter: row.cubicMeter || "",
+      pieces: row.pieces || [],
+    });
+  };
+
+  const removeStockRow = (rowId) => {
+    setDraftStockRows((current) => current.filter((entry) => entry.id !== rowId));
+    if (editingStockRowId === rowId) setEditingStockRowId(null);
+  };
 
   /* ---------- TAX PERCENTAGE (amount x % => tax amount => total) ---------- */
 
@@ -485,6 +646,11 @@ function NewPurchase() {
   const onReset = () => {
     percentTouched.current = false;
     setTaxPercent("");
+    stockDraftsRef.current = {};
+    setDraftStockRows([]);
+    setEditingStockRowId(null);
+    setStockTab("item");
+    setItemMode("newitem");
     handleReset();
   };
 
@@ -601,7 +767,7 @@ function NewPurchase() {
           <form onSubmit={handleSubmit} className="purchase-form">
             {/* 1. PURCHASE DETAILS */}
             <SectionCard number={1} title="Purchase Details">
-              <div className="purchase-grid purchase-grid-5">
+              <div className="purchase-grid purchase-grid-3">
                 <Field label="Purchase No" required>
                   <input
                     type="text"
@@ -638,246 +804,183 @@ function NewPurchase() {
                     ))}
                   </select>
                 </Field>
-
-                <Field label="Type" required>
-                  <select
-                    name="type"
-                    value={form.type}
-                    onChange={handleTypeChange}
-                    required
-                  >
-                    {PURCHASE_TYPES.map((type) => (
-                      <option key={type.value} value={type.value}>
-                        {type.label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-
-                <Field label="Category" required={isItem}>
-                  <select
-                    name="category"
-                    value={form.category}
-                    onChange={handleCategoryChange}
-                    disabled={!isItem}
-                    required={isItem}
-                  >
-                    <option value="">
-                      {isItem ? "Select Category" : "Not applicable"}
-                    </option>
-                    {itemCategories.map((category) => (
-                      <option key={category._id} value={category._id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
               </div>
             </SectionCard>
 
             {/* 2. STOCK DETAILS */}
             <SectionCard number={2} title="Stock Details">
-              <div className={`purchase-stock ${isNewItem ? "with-pieces" : ""}`}>
-                <div className="purchase-stock-left">
-                  <Field label="Item" required>
+              <div className="stock-editor">
+                <div className="stock-tabs" role="tablist" aria-label="Stock type">
+                  {[
+                    { value: "item", label: "Items" },
+                    { value: "nail", label: "Nail" },
+                    { value: "consumable", label: "Consumable" },
+                  ].map((tab) => (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      className={`stock-tab ${stockTab === tab.value ? "active" : ""}`}
+                      onClick={() => setPurchaseType(tab.value)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {stockTab === "item" && (
+                  <div className="stock-tabs stock-subtabs">
+                    <button
+                      type="button"
+                      className={`stock-tab ${itemMode === "newitem" ? "active" : ""}`}
+                      onClick={() => setItemCategory("newitem")}
+                    >
+                      New Item
+                    </button>
+                    <button
+                      type="button"
+                      className={`stock-tab ${itemMode === "useditem" ? "active" : ""}`}
+                      onClick={() => setItemCategory("useditem")}
+                    >
+                      Used Item
+                    </button>
+                  </div>
+                )}
+
+                <div className="stock-input-grid">
+                  <Field label={stockTab === "item" ? "Items" : stockTab === "nail" ? "Nail" : "Consumable"} required>
                     <select
                       name="referenceId"
                       value={form.referenceId}
                       onChange={handleItemChange}
-                      required
                     >
-                      <option value="">Select Item</option>
+                      <option value="">Select {stockTab === "item" ? "Item" : stockTab === "nail" ? "Nail" : "Consumable"}</option>
                       {itemOptions.map((item) => (
-                        <option key={item._id} value={item._id}>
-                          {item.name}
-                        </option>
+                        <option key={item._id} value={item._id}>{item.name}</option>
                       ))}
                     </select>
                   </Field>
 
-                  {isNewItem && (
-                    <div className="purchase-grid purchase-grid-2">
+                  {stockTab === "item" && itemMode === "newitem" ? (
+                    <>
                       <Field label="CFT">
-                        <input
-                          type="number"
-                          name="cft"
-                          value={pieceTotals.cft.toFixed(4)}
-                          readOnly
-                          className="readonly"
-                          tabIndex={-1}
-                          placeholder="Auto calculated"
-                          min="0"
-                          step="any"
-                        />
+                        <input type="number" value={pieceTotals.cft.toFixed(4)} readOnly className="readonly" />
                       </Field>
-
                       <Field label="Cubic Meter">
-                        <input
-                          type="number"
-                          name="cubicMeter"
-                          value={pieceTotals.cubicMeter.toFixed(6)}
-                          readOnly
-                          className="readonly"
-                          tabIndex={-1}
-                          placeholder="Auto calculated"
-                          min="0"
-                          step="any"
-                        />
+                        <input type="number" value={pieceTotals.cubicMeter.toFixed(6)} readOnly className="readonly" />
                       </Field>
-                    </div>
-                  )}
-
-                  {showQuantity && (
-                    <div className="purchase-grid purchase-grid-2">
+                    </>
+                  ) : (
+                    <>
                       <Field label="Quantity" required>
                         <input
                           type="number"
                           name="quantity"
                           value={form.quantity}
                           onChange={handleChange}
-                          placeholder="e.g. 50"
                           min="0"
                           step="any"
+                          placeholder="Enter quantity"
                         />
                       </Field>
-
                       <Field label="Unit" required>
-                        <select
-                          name="unit"
-                          value={form.unit}
-                          onChange={handleChange}
-                        >
+                        <select name="unit" value={form.unit} onChange={handleChange}>
                           <option value="kg">Kilogram (kg)</option>
                           <option value="pcs">Pieces (pcs)</option>
                         </select>
                       </Field>
-                    </div>
+                    </>
                   )}
                 </div>
 
-                {isNewItem && (
-                  <div className="purchase-pieces">
+                {stockTab === "item" && itemMode === "newitem" && (
+                  <div className="purchase-pieces stock-piece-panel">
                     <div className="purchase-pieces-head">
                       <h3>Pieces Details</h3>
-
-                      <button
-                        type="button"
-                        className="purchase-link-btn"
-                        onClick={onAddPiece}
-                      >
-                        <Plus size={15} />
-                        Add Piece
+                      <button type="button" className="purchase-link-btn" onClick={onAddPiece}>
+                        <Plus size={15} /> Add Piece
                       </button>
                     </div>
 
-                    <div className="purchase-pieces-table">
-                      <div
-                        className="purchase-pieces-row purchase-pieces-labels"
-                        style={{
-                          gridTemplateColumns:
-                            "minmax(130px, 1.2fr) repeat(6, minmax(70px, 0.8fr)) 36px",
-                        }}
-                      >
-                        <span>Piece Size</span>
-                        <span>Width</span>
-                        <span>Height</span>
-                        <span>Inch</span>
-                        <span>Count (pcs)</span>
-                        <span>CFT</span>
-                        <span>Cubic Meter</span>
-                        <span />
+                    <div className="purchase-pieces-table stock-piece-table">
+                      <div className="purchase-pieces-row purchase-pieces-labels stock-piece-row">
+                        <span>Piece Size</span><span>Width</span><span>Height</span>
+                        <span>Inch</span><span>Count</span><span>CFT</span><span>CBM</span><span />
                       </div>
-
-                      {pieces.map((piece) => (
-                        <div
-                          className="purchase-pieces-row"
-                          key={piece.id}
-                          style={{
-                            gridTemplateColumns:
-                              "minmax(130px, 1.2fr) repeat(6, minmax(70px, 0.8fr)) 36px",
-                          }}
-                        >
-                          <select
-                            value={piece.pieceSizeId}
-                            onChange={(event) =>
-                              onPieceSizeChange(piece.id, event.target.value)
-                            }
-                            required
-                          >
+                      {pieces.map((piece, pieceIndex) => (
+                        <div className="purchase-pieces-row stock-piece-row" key={piece.id}>
+                          <select value={piece.pieceSizeId} onChange={(event) => onPieceSizeChange(piece.id, event.target.value)}>
                             <option value="">Select Size</option>
-                            {pieceSizes.map((pieceSize) => (
-                              <option key={pieceSize._id} value={pieceSize._id}>
-                                {pieceSize.width} x {pieceSize.height} x{" "}
-                                {pieceSize.inch}
-                              </option>
+                            {pieceSizes.map((size) => (
+                              <option key={size._id} value={size._id}>{size.width} x {size.height} x {size.inch}</option>
                             ))}
                           </select>
-
-                          <input
-                            type="number"
-                            value={piece.width}
-                            readOnly
-                            className="readonly"
-                            tabIndex={-1}
-                          />
-
-                          <input
-                            type="number"
-                            value={piece.height}
-                            readOnly
-                            className="readonly"
-                            tabIndex={-1}
-                          />
-
-                          <input
-                            type="number"
-                            value={piece.inch}
-                            readOnly
-                            className="readonly"
-                            tabIndex={-1}
-                          />
-
-                          <input
-                            type="number"
-                            value={piece.count}
-                            onChange={(event) =>
-                              onPieceCountChange(piece.id, event.target.value)
-                            }
-                            min="0"
-                            step="1"
-                          />
-
-                          <input
-                            type="number"
-                            value={getPieceCft(piece).toFixed(4)}
-                            readOnly
-                            className="readonly"
-                            tabIndex={-1}
-                          />
-
-                          <input
-                            type="number"
-                            value={getPieceCubicMeter(piece).toFixed(6)}
-                            readOnly
-                            className="readonly"
-                            tabIndex={-1}
-                          />
-
-                          <button
-                            type="button"
-                            className="purchase-icon-btn"
-                            onClick={() => onRemovePiece(piece.id)}
-                            aria-label="Remove piece"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          <input type="number" value={piece.width} readOnly className="readonly" />
+                          <input type="number" value={piece.height} readOnly className="readonly" />
+                          <input type="number" value={piece.inch} readOnly className="readonly" />
+                          <input type="number" value={piece.count} onChange={(event) => onPieceCountChange(piece.id, event.target.value)} min="0" step="1" />
+                          <input type="number" value={getPieceCft(piece).toFixed(4)} readOnly className="readonly" />
+                          <input type="number" value={getPieceCubicMeter(piece).toFixed(4)} readOnly className="readonly" />
+                          <div className="stock-piece-actions">
+                            {pieceIndex === pieces.length - 1 && (
+                              <button
+                                type="button"
+                                className="purchase-icon-btn stock-piece-confirm"
+                                onClick={addStockRow}
+                                title="Add this stock item to the table"
+                                aria-label="Add stock item to table"
+                              >
+                                <Check size={16} />
+                              </button>
+                            )}
+                            <button type="button" className="purchase-icon-btn danger" onClick={() => onRemovePiece(piece.id)} aria-label="Remove piece">
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
+
+                {(stockTab !== "item" || itemMode !== "newitem") && (
+                  <div className="stock-add-row">
+                    <button type="button" className="stock-add-item-btn" onClick={addStockRow}>
+                      <Plus size={16} /> {editingStockRowId ? "Update Item" : "Add Item"}
+                    </button>
+                  </div>
+                )}
+
+                <div className="stock-list-wrap">
+                  <table className="stock-list-table">
+                    <thead>
+                      <tr><th>S.No</th><th>Type</th><th>Category</th><th>Name</th><th>Qty</th><th>CFT</th><th>CBM</th><th>Action</th></tr>
+                    </thead>
+                    <tbody>
+                      {draftStockRows.length === 0 ? (
+                        <tr><td colSpan="8" className="stock-empty">Added stock items will appear here.</td></tr>
+                      ) : draftStockRows.map((row, index) => (
+                        <tr key={row.id}>
+                          <td>{index + 1}</td>
+                          <td>{row.type === "item" ? "Items" : row.type === "nail" ? "Nail" : "Consumable"}</td>
+                          <td>{row.category}</td>
+                          <td>{row.name}</td>
+                          <td>{row.quantity} {row.unit}</td>
+                          <td>{row.type === "item" && row.category === "New Item" ? Number(row.cft).toFixed(4) : "-"}</td>
+                          <td>{row.type === "item" && row.category === "New Item" ? Number(row.cubicMeter).toFixed(4) : "-"}</td>
+                          <td className="stock-row-actions">
+                            <button type="button" className="pay-action-btn edit" onClick={() => editStockRow(row)} aria-label="Edit stock item"><Pencil size={15} /></button>
+                            <button type="button" className="pay-action-btn delete" onClick={() => removeStockRow(row.id)} aria-label="Delete stock item"><Trash2 size={15} /></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="stock-ui-note">Multiple stock rows are currently staged in the React UI. Backend save integration will be handled in the next phase.</p>
               </div>
             </SectionCard>
+
+            {/* Used Item / Nail / Consumable is handled by the tabs above. */}
 
             {/* 3. SUPPLIER DETAILS */}
             <SectionCard number={3} title="Supplier Details">
