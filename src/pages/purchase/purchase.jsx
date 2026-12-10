@@ -538,11 +538,15 @@ function NewPurchase() {
       return;
     }
 
-    const newItemRow = isItem && isNewItem;
+    // Use the currently visible tabs as the source of truth for this editor.
+    // The hook-derived isItem/isNewItem values can briefly be stale after tab switches.
+    const newItemRow = stockTab === "item" && itemMode === "newitem";
+
     if (newItemRow && !pieces.some((piece) => Number(piece.count || 0) > 0)) {
       window.alert("Please add at least one piece count.");
       return;
     }
+
     if (!newItemRow && Number(form.quantity || 0) <= 0) {
       window.alert("Please enter a quantity greater than 0.");
       return;
