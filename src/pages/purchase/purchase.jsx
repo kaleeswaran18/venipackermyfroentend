@@ -541,6 +541,23 @@ function NewPurchase() {
     // Use the currently visible tabs as the source of truth for this editor.
     // The hook-derived isItem/isNewItem values can briefly be stale after tab switches.
     const newItemRow = stockTab === "item" && itemMode === "newitem";
+    const activeCategory = stockTab === "item"
+      ? (itemMode === "newitem" ? "New Item" : "Used Item")
+      : "-";
+
+    // A master item can be added only once within the same stock tab/category.
+    // Editing its existing row is allowed; adding the same item as a new row is not.
+    const duplicateStockItem = draftStockRows.some((entry) =>
+      entry.type === stockTab &&
+      entry.category === activeCategory &&
+      String(entry.referenceId) === String(form.referenceId) &&
+      entry.id !== editingStockRowId
+    );
+
+    if (duplicateStockItem) {
+      window.alert(`${selectedStockItem?.name || "This item"} is already added. Please select a different item.`);
+      return;
+    }
 
     if (newItemRow && !pieces.some((piece) => Number(piece.count || 0) > 0)) {
       window.alert("Please add at least one piece count.");
@@ -555,7 +572,7 @@ function NewPurchase() {
     const row = {
       id: editingStockRowId || `${Date.now()}-${Math.random()}`,
       type: stockTab,
-      category: stockTab === "item" ? (itemMode === "newitem" ? "New Item" : "Used Item") : "-",
+      category: activeCategory,
       referenceId: form.referenceId,
       name: selectedStockItem?.name || "Selected item",
       quantity: newItemRow
@@ -858,9 +875,19 @@ function NewPurchase() {
                       onChange={handleItemChange}
                     >
                       <option value="">Select {stockTab === "item" ? "Item" : stockTab === "nail" ? "Nail" : "Consumable"}</option>
-                      {itemOptions.map((item) => (
-                        <option key={item._id} value={item._id}>{item.name}</option>
-                      ))}
+                      {itemOptions.map((item) => {
+                        const alreadyAdded = draftStockRows.some((row) =>
+                          row.type === stockTab &&
+                          row.category === (stockTab === "item" ? (itemMode === "newitem" ? "New Item" : "Used Item") : "-") &&
+                          String(row.referenceId) === String(item._id) &&
+                          row.id !== editingStockRowId
+                        );
+                        return (
+                          <option key={item._id} value={item._id} disabled={alreadyAdded}>
+                            {item.name}{alreadyAdded ? " (Already added)" : ""}
+                          </option>
+                        );
+                      })}
                     </select>
                   </Field>
 
