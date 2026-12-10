@@ -545,20 +545,29 @@ function NewPurchase() {
       ? (itemMode === "newitem" ? "New Item" : "Used Item")
       : "-";
 
-    // New Item uniqueness is based on master item + the full dimension set.
-    // Same item with a different width/height/inch is allowed.
-    const getNewItemSizeKey = (rowPieces = []) =>
+    // Validate New Item piece counts before checking duplicate dimensions.
+    if (newItemRow && !pieces.some((piece) => Number(piece.count || 0) > 0)) {
+      window.alert("Please add at least one piece count.");
+      return;
+    }
+
+    if (!newItemRow && Number(form.quantity || 0) <= 0) {
+      window.alert("Please enter a quantity greater than 0.");
+      return;
+    }
+
+    // A New Item can be selected again for a different dimension.
+    // Only the same item + same Width × Height × Inch combination is a duplicate.
+    const getNewItemSizeKeys = (rowPieces = []) =>
       rowPieces
         .filter((piece) => Number(piece.count || 0) > 0)
         .map((piece) => [
           Number(piece.width || 0),
           Number(piece.height || 0),
           Number(piece.inch || 0),
-        ].join("x"))
-        .sort()
-        .join("|");
+        ].join("x"));
 
-    const currentSizeKey = newItemRow ? getNewItemSizeKey(pieces) : "";
+    const currentSizeKeys = newItemRow ? getNewItemSizeKeys(pieces) : [];
 
     const duplicateStockItem = draftStockRows.some((entry) => {
       if (
@@ -570,30 +579,20 @@ function NewPurchase() {
         return false;
       }
 
-      // For New Item, block only when the same item has the same dimension combination.
       if (newItemRow) {
-        return getNewItemSizeKey(entry.pieces) === currentSizeKey;
+        const existingSizeKeys = getNewItemSizeKeys(entry.pieces);
+        return currentSizeKeys.some((sizeKey) => existingSizeKeys.includes(sizeKey));
       }
 
-      // For Used Item, Nail and Consumable, keep the same-item duplicate protection.
+      // Used Item, Nail and Consumable retain same-item duplicate protection.
       return true;
     });
 
     if (duplicateStockItem) {
       const duplicateMessage = newItemRow
-        ? `${selectedStockItem?.name || "This item"} with the same Width × Height × Inch is already added.`
+        ? `${selectedStockItem?.name || "This item"} with this Width × Height × Inch is already added.`
         : `${selectedStockItem?.name || "This item"} is already added.`;
       window.alert(duplicateMessage);
-      return;
-    }
-
-    if (newItemRow && !pieces.some((piece) => Number(piece.count || 0) > 0)) {
-      window.alert("Please add at least one piece count.");
-      return;
-    }
-
-    if (!newItemRow && Number(form.quantity || 0) <= 0) {
-      window.alert("Please enter a quantity greater than 0.");
       return;
     }
 
@@ -911,12 +910,14 @@ function NewPurchase() {
                     >
                       <option value="">Select {stockTab === "item" ? "Item" : stockTab === "nail" ? "Nail" : "Consumable"}</option>
                       {itemOptions.map((item) => {
-                        const alreadyAdded = draftStockRows.some((row) =>
-                          row.type === stockTab &&
-                          row.category === (stockTab === "item" ? (itemMode === "newitem" ? "New Item" : "Used Item") : "-") &&
-                          String(row.referenceId) === String(item._id) &&
-                          row.id !== editingStockRowId
-                        );
+                        const alreadyAdded = stockTab === "item" && itemMode === "newitem"
+                          ? false
+                          : draftStockRows.some((row) =>
+                              row.type === stockTab &&
+                              row.category === (stockTab === "item" ? (itemMode === "newitem" ? "New Item" : "Used Item") : "-") &&
+                              String(row.referenceId) === String(item._id) &&
+                              row.id !== editingStockRowId
+                            );
                         return (
                           <option key={item._id} value={item._id} disabled={alreadyAdded}>
                             {item.name}{alreadyAdded ? " (Already added)" : ""}
