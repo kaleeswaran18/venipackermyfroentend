@@ -454,6 +454,8 @@ function NewPurchase() {
   const [itemMode, setItemMode] = useState("newitem");
   const [draftStockRows, setDraftStockRows] = useState([]);
   const [editingStockRowId, setEditingStockRowId] = useState(null);
+  const [stockRate, setStockRate] = useState("");
+  const [manualRemarks, setManualRemarks] = useState("");
   const stockDraftsRef = useRef({});
 
   const normalizeCategoryName = (value) =>
@@ -475,6 +477,7 @@ function NewPurchase() {
       referenceId: form.referenceId,
       quantity: form.quantity,
       unit: form.unit,
+      rate: stockRate,
       cft: form.cft,
       cubicMeter: form.cubicMeter,
       pieces: pieces.map((piece) => ({ ...piece })),
@@ -487,6 +490,7 @@ function NewPurchase() {
     const key = getEditorKey(type, nextMode);
     const saved = stockDraftsRef.current[key];
     setStockTab(type);
+    setStockRate(saved?.rate ?? "");
     restoreStockDraft(saved || {
       type,
       category: type === "item" ? getCategoryId(nextMode) : "",
@@ -505,6 +509,7 @@ function NewPurchase() {
     const saved = stockDraftsRef.current[key];
     setItemMode(mode);
     setStockTab("item");
+    setStockRate(saved?.rate ?? "");
     restoreStockDraft(saved || {
       type: "item",
       category: getCategoryId(mode),
@@ -553,6 +558,11 @@ function NewPurchase() {
 
     if (!newItemRow && Number(form.quantity || 0) <= 0) {
       window.alert("Please enter a quantity greater than 0.");
+      return;
+    }
+
+    if (stockRate === "" || !Number.isFinite(Number(stockRate)) || Number(stockRate) < 0) {
+      window.alert("Please enter a valid rate.");
       return;
     }
 
@@ -613,6 +623,10 @@ function NewPurchase() {
         ? pieces.reduce((sum, piece) => sum + Number(piece.count || 0), 0)
         : Number(form.quantity || 0),
       unit: newItemRow ? "pcs" : form.unit,
+      rate: Number(stockRate || 0),
+      amount: (newItemRow
+        ? pieces.reduce((sum, piece) => sum + Number(piece.count || 0), 0)
+        : Number(form.quantity || 0)) * Number(stockRate || 0),
       cft: newItemRow ? pieceTotals.cft : 0,
       cubicMeter: newItemRow ? pieceTotals.cubicMeter : 0,
       pieces: newItemRow ? pieces.map((piece) => ({ ...piece })) : [],
@@ -631,10 +645,12 @@ function NewPurchase() {
       referenceId: "",
       quantity: "",
       unit: "kg",
+      rate: "",
       cft: "",
       cubicMeter: "",
       pieces: [],
     };
+    setStockRate("");
     restoreStockDraft(stockDraftsRef.current[activeKey]);
   };
 
@@ -646,6 +662,7 @@ function NewPurchase() {
     setStockTab(row.type);
     setItemMode(mode);
     setEditingStockRowId(row.id);
+    setStockRate(String(row.rate ?? ""));
     restoreStockDraft({
       type: row.type,
       category: row.type === "item" ? getCategoryId(mode) : "",
@@ -685,6 +702,35 @@ function NewPurchase() {
     setTaxAmount(tax ? tax.toFixed(2) : "");
   };
 
+  const stockRowsTotal = draftStockRows.reduce(
+    (sum, row) => sum + Number(row.amount || 0),
+    0
+  );
+
+  const buildStockRemarks = (rows) => {
+    if (!rows.length) return "";
+    return rows.map((row, index) => {
+      const typeLabel = row.type === "item" ? "Items" : row.type === "nail" ? "Nail" : "Consumable";
+      const size = row.category === "New Item" && row.sizeLabel ? ` (${row.sizeLabel})` : "";
+      return `${index + 1}. ${typeLabel} | ${row.category} | ${row.name}${size} | Qty: ${row.quantity} ${row.unit} | CFT: ${row.cft ? Number(row.cft).toFixed(4) : "-"} | CBM: ${row.cubicMeter ? Number(row.cubicMeter).toFixed(4) : "-"} | Rate: ₹${Number(row.rate || 0).toFixed(2)} | Amount: ₹${Number(row.amount || 0).toFixed(2)}`;
+    }).join("\\n");
+  };
+
+  // Keep Amount Details in sync with all stock line amounts.
+  useEffect(() => {
+    const amount = stockRowsTotal.toFixed(2);
+    handleChange({ target: { name: "amount", value: amount } });
+    const tax = calcTax(amount, taxPercent);
+    setTaxAmount(tax ? tax.toFixed(2) : "");
+
+    const generatedRemarks = buildStockRemarks(draftStockRows);
+    const combinedRemarks = [
+      generatedRemarks ? `Stock Details:\\n${generatedRemarks}` : "",
+      manualRemarks.trim() ? `Additional Remarks:\\n${manualRemarks.trim()}` : "",
+    ].filter(Boolean).join("\\n\\n");
+    handleChange({ target: { name: "remarks", value: combinedRemarks } });
+  }, [draftStockRows, taxPercent, manualRemarks]);
+
   // Edit mode: work out the percentage from the saved amount + tax amount
   useEffect(() => {
     if (
@@ -704,6 +750,8 @@ function NewPurchase() {
     stockDraftsRef.current = {};
     setDraftStockRows([]);
     setEditingStockRowId(null);
+    setStockRate("");
+    setManualRemarks("");
     setStockTab("item");
     setItemMode("newitem");
     handleReset();
@@ -953,16 +1001,21 @@ function NewPurchase() {
                         <select name="unit" value={form.unit} onChange={handleChange}>
                           <option value="kg">Kilogram (kg)</option>
                           <option value="pcs">Pieces (pcs)</option>
-                            <option value="pkt">
-                            packet (pkt)
-                          </option>
-                          <option value="roll">
-                            roll (roll)
-                          </option>
                         </select>
                       </Field>
                     </>
                   )}
+
+                  <Field label="Rate (₹)" required>
+                    <input
+                      type="number"
+                      value={stockRate}
+                      onChange={(event) => setStockRate(event.target.value)}
+                      min="0"
+                      step="any"
+                      placeholder="Enter rate"
+                    />
+                  </Field>
                 </div>
 
                 {stockTab === "item" && itemMode === "newitem" && (
@@ -1026,11 +1079,11 @@ function NewPurchase() {
                 <div className="stock-list-wrap">
                   <table className="stock-list-table">
                     <thead>
-                      <tr><th>S.No</th><th>Type</th><th>Category</th><th>Name</th><th>Qty</th><th>CFT</th><th>CBM</th><th>Action</th></tr>
+                      <tr><th>S.No</th><th>Type</th><th>Category</th><th>Name</th><th>Qty</th><th>CFT</th><th>CBM</th><th>Rate (₹)</th><th>Amount (₹)</th><th>Action</th></tr>
                     </thead>
                     <tbody>
                       {draftStockRows.length === 0 ? (
-                        <tr><td colSpan="8" className="stock-empty">Added stock items will appear here.</td></tr>
+                        <tr><td colSpan="10" className="stock-empty">Added stock items will appear here.</td></tr>
                       ) : draftStockRows.map((row, index) => (
                         <tr key={row.id}>
                           <td>{index + 1}</td>
@@ -1045,6 +1098,8 @@ function NewPurchase() {
                           <td>{row.quantity} {row.unit}</td>
                           <td>{row.type === "item" && row.category === "New Item" ? Number(row.cft).toFixed(4) : "-"}</td>
                           <td>{row.type === "item" && row.category === "New Item" ? Number(row.cubicMeter).toFixed(4) : "-"}</td>
+                          <td>{Number(row.rate || 0).toFixed(2)}</td>
+                          <td>{Number(row.amount || 0).toFixed(2)}</td>
                           <td className="stock-row-actions">
                             <button type="button" className="pay-action-btn edit" onClick={() => editStockRow(row)} aria-label="Edit stock item"><Pencil size={15} /></button>
                             <button type="button" className="pay-action-btn delete" onClick={() => removeStockRow(row.id)} aria-label="Delete stock item"><Trash2 size={15} /></button>
@@ -1107,8 +1162,9 @@ function NewPurchase() {
                       type="number"
                       name="amount"
                       value={form.amount}
-                      onChange={onAmountChange}
-                      placeholder="e.g. 50000"
+                      readOnly
+                      className="readonly"
+                      placeholder="Auto calculated from stock rows"
                       min="0"
                       step="any"
                     />
@@ -1166,13 +1222,23 @@ function NewPurchase() {
             {/* 6. REMARKS + ACTIONS */}
             <SectionCard number={6} title="Purchase Remarks">
               <div className="purchase-remarks-row">
-                <textarea
-                  name="remarks"
-                  value={form.remarks}
-                  onChange={handleChange}
-                  placeholder="Enter remarks"
-                  rows={3}
-                />
+                <div className="purchase-remarks-fields">
+                  <label className="stock-remarks-label">Auto Stock Details</label>
+                  <textarea
+                    value={buildStockRemarks(draftStockRows)}
+                    readOnly
+                    className="readonly"
+                    placeholder="Added stock details will appear here automatically."
+                    rows={Math.min(Math.max(draftStockRows.length + 1, 3), 10)}
+                  />
+                  <label className="stock-remarks-label">Additional Remarks</label>
+                  <textarea
+                    value={manualRemarks}
+                    onChange={(event) => setManualRemarks(event.target.value)}
+                    placeholder="Enter additional purchase remarks"
+                    rows={3}
+                  />
+                </div>
 
                 <div className="purchase-actions">
                   <button
