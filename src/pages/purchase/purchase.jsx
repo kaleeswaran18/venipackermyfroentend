@@ -545,17 +545,45 @@ function NewPurchase() {
       ? (itemMode === "newitem" ? "New Item" : "Used Item")
       : "-";
 
-    // A master item can be added only once within the same stock tab/category.
-    // Editing its existing row is allowed; adding the same item as a new row is not.
-    const duplicateStockItem = draftStockRows.some((entry) =>
-      entry.type === stockTab &&
-      entry.category === activeCategory &&
-      String(entry.referenceId) === String(form.referenceId) &&
-      entry.id !== editingStockRowId
-    );
+    // New Item uniqueness is based on master item + the full dimension set.
+    // Same item with a different width/height/inch is allowed.
+    const getNewItemSizeKey = (rowPieces = []) =>
+      rowPieces
+        .filter((piece) => Number(piece.count || 0) > 0)
+        .map((piece) => [
+          Number(piece.width || 0),
+          Number(piece.height || 0),
+          Number(piece.inch || 0),
+        ].join("x"))
+        .sort()
+        .join("|");
+
+    const currentSizeKey = newItemRow ? getNewItemSizeKey(pieces) : "";
+
+    const duplicateStockItem = draftStockRows.some((entry) => {
+      if (
+        entry.type !== stockTab ||
+        entry.category !== activeCategory ||
+        String(entry.referenceId) !== String(form.referenceId) ||
+        entry.id === editingStockRowId
+      ) {
+        return false;
+      }
+
+      // For New Item, block only when the same item has the same dimension combination.
+      if (newItemRow) {
+        return getNewItemSizeKey(entry.pieces) === currentSizeKey;
+      }
+
+      // For Used Item, Nail and Consumable, keep the same-item duplicate protection.
+      return true;
+    });
 
     if (duplicateStockItem) {
-      window.alert(`${selectedStockItem?.name || "This item"} is already added. Please select a different item.`);
+      const duplicateMessage = newItemRow
+        ? `${selectedStockItem?.name || "This item"} with the same Width × Height × Inch is already added.`
+        : `${selectedStockItem?.name || "This item"} is already added.`;
+      window.alert(duplicateMessage);
       return;
     }
 
@@ -575,6 +603,13 @@ function NewPurchase() {
       category: activeCategory,
       referenceId: form.referenceId,
       name: selectedStockItem?.name || "Selected item",
+      sizeLabel: newItemRow
+        ? [...new Set(
+            pieces
+              .filter((piece) => Number(piece.count || 0) > 0)
+              .map((piece) => `${Number(piece.width || 0)} × ${Number(piece.height || 0)} × ${Number(piece.inch || 0)}`)
+          )].join(", ")
+        : "",
       quantity: newItemRow
         ? pieces.reduce((sum, piece) => sum + Number(piece.count || 0), 0)
         : Number(form.quantity || 0),
@@ -994,7 +1029,12 @@ function NewPurchase() {
                           <td>{index + 1}</td>
                           <td>{row.type === "item" ? "Items" : row.type === "nail" ? "Nail" : "Consumable"}</td>
                           <td>{row.category}</td>
-                          <td>{row.name}</td>
+                          <td>
+                            {row.name}
+                            {row.category === "New Item" && row.sizeLabel && (
+                              <span className="stock-size-label"> ({row.sizeLabel})</span>
+                            )}
+                          </td>
                           <td>{row.quantity} {row.unit}</td>
                           <td>{row.type === "item" && row.category === "New Item" ? Number(row.cft).toFixed(4) : "-"}</td>
                           <td>{row.type === "item" && row.category === "New Item" ? Number(row.cubicMeter).toFixed(4) : "-"}</td>
