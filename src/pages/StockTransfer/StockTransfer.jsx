@@ -14,14 +14,23 @@ const STOCK_TYPES = [
   { value: "consumable", label: "Consumables", icon: Droplets },
 ];
 
+const OFFICE_LOCATION_ID = "6b0d245a4aa84bd10eb2aabd";
+
 const EMPTY_FORM = {
-  fromLocation: "", toLocation: "", itemType: "", category: "",
+  fromLocation: OFFICE_LOCATION_ID, toLocation: "", itemType: "", category: "",
   stockId: "", quantity: "", unit: "", pieces: [], remarks: "",
 };
 
 const getArray = (response) => {
-  const data = response?.data?.data ?? response?.data ?? [];
-  return Array.isArray(data) ? data : [];
+  // Supports both Axios responses and APIs/interceptors that return JSON directly.
+  const candidates = [
+    response,
+    response?.data,
+    response?.data?.data,
+    response?.locations,
+    response?.data?.locations,
+  ];
+  return candidates.find(Array.isArray) || [];
 };
 
 const getName = (value) =>
@@ -84,7 +93,9 @@ function StockTransfer() {
       // Keep OFFICE available as the fixed source even if its isActive flag
       // is missing or false in the locations API response.
       const officeLocation = allLocations.find(
-        (location) => location.name?.trim().toUpperCase() === "OFFICE"
+        (location) =>
+          String(location.name || "").trim().toUpperCase() === "OFFICE" ||
+          location._id === OFFICE_LOCATION_ID
       );
       const selectableLocations = [...activeLocations];
       if (
@@ -97,7 +108,7 @@ function StockTransfer() {
       setLocations(selectableLocations);
       setForm((previous) => ({
         ...previous,
-        fromLocation: officeLocation?._id || "",
+        fromLocation: officeLocation?._id || OFFICE_LOCATION_ID,
         toLocation:
           officeLocation && previous.toLocation === officeLocation._id
             ? ""
@@ -151,11 +162,24 @@ function StockTransfer() {
   const setField = (field, value) =>
     setForm((previous) => ({ ...previous, [field]: value }));
 
+  const handleFromLocation = (value) => {
+    setForm((previous) => ({
+      ...EMPTY_FORM,
+      fromLocation: value,
+      toLocation: previous.toLocation === value ? "" : previous.toLocation,
+    }));
+  };
+
   const resetForm = () => {
     const officeLocation = locations.find(
-      (location) => location.name?.trim().toUpperCase() === "OFFICE"
+      (location) =>
+        String(location.name || "").trim().toUpperCase() === "OFFICE" ||
+        location._id === OFFICE_LOCATION_ID
     );
-    setForm({ ...EMPTY_FORM, fromLocation: officeLocation?._id || "" });
+    setForm({
+      ...EMPTY_FORM,
+      fromLocation: officeLocation?._id || OFFICE_LOCATION_ID,
+    });
   };
 
   const handleTypeSelect = (value) => {
@@ -435,7 +459,7 @@ function StockTransfer() {
                 <select
                   id="st-from"
                   value={form.fromLocation}
-                  disabled
+                  onChange={(event) => handleFromLocation(event.target.value)}
                   required
                 >
                   <option value="">Select From Location</option>
