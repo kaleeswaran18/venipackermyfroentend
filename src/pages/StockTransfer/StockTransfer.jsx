@@ -79,12 +79,22 @@ function StockTransfer() {
         api.get("/item-categories"),
         api.get("/opening-stock"),
       ]);
-      const activeLocations = getArray(locationRes).filter((item) => item.isActive);
-      const officeLocation = activeLocations.find(
+      const allLocations = getArray(locationRes);
+      const activeLocations = allLocations.filter((item) => item.isActive);
+      // Keep OFFICE available as the fixed source even if its isActive flag
+      // is missing or false in the locations API response.
+      const officeLocation = allLocations.find(
         (location) => location.name?.trim().toUpperCase() === "OFFICE"
       );
+      const selectableLocations = [...activeLocations];
+      if (
+        officeLocation &&
+        !selectableLocations.some((location) => location._id === officeLocation._id)
+      ) {
+        selectableLocations.push(officeLocation);
+      }
 
-      setLocations(activeLocations);
+      setLocations(selectableLocations);
       setForm((previous) => ({
         ...previous,
         fromLocation: officeLocation?._id || "",
