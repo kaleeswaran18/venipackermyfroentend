@@ -208,6 +208,7 @@ function CreateOrder() {
   const [materials, setMaterials] = useState([]);
   const [finishedProducts, setFinishedProducts] = useState([]);
   const [categoryFields, setCategoryFields] = useState([]);
+  const [amountMasters, setAmountMasters] = useState([]);
   const [productError, setProductError] = useState("");
   const [products, setProducts] = useState([createInitialProduct()]);
 
@@ -279,16 +280,18 @@ function CreateOrder() {
     try {
       setProductError("");
 
-      const [materialResponse, productResponse, fieldResponse] =
+      const [materialResponse, productResponse, fieldResponse, amountResponse] =
         await Promise.all([
           api.get(MATERIAL_API),
           api.get(PRODUCT_API),
           api.get(FIELD_API),
+          api.get("/amounts"),
         ]);
 
       setMaterials(getList(materialResponse));
       setFinishedProducts(getList(productResponse));
       setCategoryFields(getList(fieldResponse));
+      setAmountMasters(getList(amountResponse).filter((item) => item.isActive !== false));
     } catch (error) {
       console.error("Get product master error:", error);
 
@@ -590,7 +593,39 @@ function CreateOrder() {
   };
 
   // PRODUCT AMOUNT
-  const getProductAmount = (product) => Number(product.amount || 0);
+  // Amount Master stores the per-unit rate against Product + Field.
+  const getAmountRate = (productId, fieldId) => {
+    if (!productId || !fieldId) return 0;
+
+    const record = amountMasters.find(
+      (item) =>
+        idOf(item.categoryId) === String(productId) &&
+        idOf(item.fieldNameId) === String(fieldId) &&
+        item.isActive !== false
+    );
+
+    const rawAmount = record?.amount;
+    const rate = Number(
+      rawAmount && typeof rawAmount === "object"
+        ? rawAmount.$numberDecimal ?? rawAmount.toString?.()
+        : rawAmount
+    );
+
+    return Number.isFinite(rate) ? rate : 0;
+  };
+
+  const getFieldTotal = (product, field) => {
+    const quantity = Number(product.fieldValues?.[idOf(field)] || 0);
+    const rate = getAmountRate(product.productId, idOf(field));
+    return quantity * rate;
+  };
+
+  const getProductAmount = (product) => {
+    return getRowFields(product).reduce(
+      (total, field) => total + getFieldTotal(product, field),
+      0
+    );
+  };
 
   // =======================================================
   // SUB TOTAL + TAX + TOTAL
@@ -885,14 +920,15 @@ function CreateOrder() {
       return (
         !product.productName ||
         hasEmptyField ||
-        Number(product.amount || 0) <= 0
+        rowFields.some((field) => getAmountRate(product.productId, idOf(field)) <= 0) ||
+        getProductAmount(product) <= 0
       );
     });
 
     if (invalidProduct) {
       showToast(
         "error",
-        "Please select product, fill all field quantities and enter amount for every row."
+        "Please select product, enter all field quantities, and make sure every field has an active Amount Master rate."
       );
       return;
     }
@@ -918,7 +954,7 @@ function CreateOrder() {
         (item) => idOf(item) === product.materialId
       );
 
-      const amount = Number(product.amount || 0);
+      const amount = getProductAmount(product);
 
       return {
         finishedMaterialCategoryId: product.materialId,
@@ -1891,28 +1927,36 @@ function CreateOrder() {
                                 const fieldId = idOf(field);
                                 const label = getName(field);
 
+                                const rate = getAmountRate(product.productId, fieldId);
+                                const quantity = Number(product.fieldValues?.[fieldId] || 0);
+                                const fieldTotal = quantity * rate;
+
                                 return (
-                                  <input
+                                  <div
                                     key={fieldId}
-                                    type="number"
-                                    min="0"
-                                    title={label}
-                                    placeholder={label}
-                                    value={
-                                      product.fieldValues?.[fieldId] ?? ""
-                                    }
-                                    onChange={(e) =>
-                                      handleFieldChange(
-                                        product.id,
-                                        fieldId,
-                                        e.target.value
-                                      )
-                                    }
                                     style={{
-                                      minWidth: "80px",
-                                      flex: 1,
+                                      minWidth: "105px",
+                                      flex: "1 1 105px",
+                                      display: "flex",
+                                      flexDirection: "column",
+                                      gap: "4px",
                                     }}
-                                  />
+                                  >
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      title={`${label} | Rate: ₹${formatAmount(rate)}`}
+                                      placeholder={label}
+                                      value={product.fieldValues?.[fieldId] ?? ""}
+                                      onChange={(e) =>
+                                        handleFieldChange(product.id, fieldId, e.target.value)
+                                      }
+                                    />
+                                    <small style={{ color: rate > 0 ? "#15803d" : "#b91c1c", fontSize: "11px" }}>
+                                      Rate: ₹{formatAmount(rate)} | Total: ₹{formatAmount(fieldTotal)}
+                                    </small>
+                                  </div>
                                 );
                               })}
                             </div>
@@ -1934,18 +1978,11 @@ function CreateOrder() {
 
                         <td>
                           <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            placeholder="Enter amount"
-                            value={product.amount}
-                            onChange={(e) =>
-                              handleProductChange(
-                                product.id,
-                                "amount",
-                                e.target.value
-                              )
-                            }
+                            type="text"
+                            value={`₹ ${formatAmount(getProductAmount(product))}`}
+                            readOnly
+                            title="Automatically calculated from field quantities and Amount Master rates"
+                            style={{ background: "#f0fdf4", fontWeight: 700 }}
                           />
                         </td>
 
