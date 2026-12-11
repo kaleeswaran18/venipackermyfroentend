@@ -87,8 +87,15 @@ function FinishedMaterialsFiled() {
   // GET FINISHED MATERIAL CATEGORIES
   const getCategories = async () => {
     try {
+      // Same GET API used by the Finished Materials Field page.
+      // This API returns the configured categories such as KAMAZ and JB/KB.
       const response = await api.get("/finished-materials");
-      setCategories(response.data.data || []);
+      const categoryList = Array.isArray(response.data?.data)
+        ? response.data.data
+        : Array.isArray(response.data)
+          ? response.data
+          : [];
+      setCategories(categoryList);
     } catch (error) {
       console.error("Get finished material categories error:", error);
 
@@ -376,7 +383,7 @@ function FinishedMaterialsFiled() {
 
   // Fields belonging to the selected finished-material category
   const selectedAmountCategory = categories.find(
-    (category) => category.name === amountFormData.category
+    (category) => String(category._id) === String(amountFormData.category)
   );
 
   const amountCategoryFields = selectedAmountCategory
@@ -406,7 +413,10 @@ function FinishedMaterialsFiled() {
   const handleAmountSubmit = async (e) => {
     e.preventDefault();
 
-    const category = amountFormData.category.trim();
+    const selectedCategory = categories.find(
+      (item) => String(item._id) === String(amountFormData.category)
+    );
+    const category = selectedCategory?.name || "";
     const fieldName = amountFormData.fieldName.trim();
     const amountValue = amountFormData.amount;
 
@@ -448,8 +458,11 @@ function FinishedMaterialsFiled() {
   };
 
   const handleAmountEdit = (item) => {
+    const matchedCategory = categories.find(
+      (category) => category.name === item.category
+    );
     setAmountFormData({
-      category: item.category || "",
+      category: matchedCategory?._id || "",
       fieldName: item.fieldName || "",
       amount: String(item.amount ?? ""),
     });
@@ -616,7 +629,7 @@ function FinishedMaterialsFiled() {
                     >
                       <option value="">Select category</option>
                       {categories.map((category) => (
-                        <option key={category._id} value={category.name}>
+                        <option key={category._id} value={category._id}>
                           {category.name}
                         </option>
                       ))}
