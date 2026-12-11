@@ -469,28 +469,54 @@ export default function usePurchaseForm(purchaseId) {
       return;
     }
 
-    const invalidStockRow = stockRows.find((row) => {
+    // Resolve category IDs from master data as a fallback. The UI label
+    // ("New Item" / "Used Item") is retained separately for display.
+    const normalizedStockRows = stockRows.map((row) => {
+      const matchedCategory = row.type === "item"
+        ? itemCategories.find(
+            (category) =>
+              normalizeKey(category.name) === normalizeKey(row.category)
+          )
+        : null;
+
+      return {
+        ...row,
+        categoryId: row.categoryId || matchedCategory?._id || "",
+        pieces: Array.isArray(row.pieces) ? row.pieces : [],
+      };
+    });
+
+    const invalidStockRow = normalizedStockRows.find((row) => {
       if (!row.referenceId) return true;
       if (row.type === "item" && !row.categoryId) return true;
 
       if (row.category === "New Item") {
-        return !Array.isArray(row.pieces) ||
+        return (
           row.pieces.length === 0 ||
           row.pieces.some(
             (piece) =>
               !piece.pieceSizeId ||
               Number(piece.count || 0) <= 0
-          );
+          )
+        );
       }
 
       return Number(row.quantity || 0) <= 0;
     });
 
     if (invalidStockRow) {
+      const issue = !invalidStockRow.referenceId
+        ? "item selection"
+        : invalidStockRow.type === "item" && !invalidStockRow.categoryId
+        ? "item category"
+        : invalidStockRow.category === "New Item"
+        ? "piece size or piece count"
+        : "quantity";
+
       showToast(
         "error",
         "Stock Details Incomplete",
-        `Please check the item, category, size and quantity for "${invalidStockRow.name || "stock row"}".`
+        `Please check the ${issue} for "${invalidStockRow.name || "stock row"}".`
       );
       return;
     }
@@ -511,7 +537,7 @@ export default function usePurchaseForm(purchaseId) {
 
     // Keep the existing API's single-stock fields backward compatible.
     // The full stockItems array is included for the backend integration phase.
-    const firstStockRow = stockRows[0];
+    const firstStockRow = normalizedStockRows[0];
     const firstRowIsNewItem =
       firstStockRow.type === "item" &&
       firstStockRow.category === "New Item";
@@ -526,7 +552,7 @@ export default function usePurchaseForm(purchaseId) {
         count: Number(piece.count || 0),
       }));
 
-    const normalizedStockRows = stockRows.map((row) => ({
+    const stockItemsPayload = normalizedStockRows.map((row) => ({
       type: row.type,
       ...(row.type === "item" && { category: row.categoryId }),
       referenceId: row.referenceId,
@@ -534,7 +560,7 @@ export default function usePurchaseForm(purchaseId) {
       unit: row.unit || (row.category === "New Item" ? "pcs" : "kg"),
       cft: Number(row.cft || 0),
       cubicMeter: Number(row.cubicMeter || 0),
-      pieces: (row.pieces || [])
+      pieces: row.pieces
         .filter((piece) => Number(piece.count || 0) > 0)
         .map((piece) => ({
           pieceSizeId: piece.pieceSizeId,
@@ -570,7 +596,7 @@ export default function usePurchaseForm(purchaseId) {
             unit: firstStockRow.unit || "kg",
           }),
 
-      stockItems: normalizedStockRows,
+      stockItems: stockItemsPayload,
 
       supplierName: form.supplierName.trim(),
       supplierPhone: form.supplierPhone.trim(),
