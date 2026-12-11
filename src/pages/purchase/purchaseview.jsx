@@ -308,13 +308,54 @@ function PurchaseView() {
     )
   );
 
-  // Stock history belonging to this purchase only
-  const stockHistory = sortNewestFirst(
-    (purchase?.openingStockId?.stockHistory || []).filter(
-      (entry) =>
-        String(toId(entry.referenceId)) === String(purchase?._id)
-    )
-  );
+  // Collect stock history from every OpeningStock linked to this purchase.
+  // openingStockIds is the canonical multi-stock list; stockItems references
+  // are also included as a fallback for older/incomplete records.
+  const stockHistory = (() => {
+    if (!purchase?._id) return [];
+
+    const openingStocks = [
+      ...(Array.isArray(purchase.openingStockIds) ? purchase.openingStockIds : []),
+      ...(Array.isArray(purchase.stockItems)
+        ? purchase.stockItems.map((item) => item.openingStockId).filter(Boolean)
+        : []),
+      purchase.openingStockId,
+    ].filter(Boolean);
+
+    const seenHistoryIds = new Set();
+    const entries = [];
+
+    openingStocks.forEach((openingStock) => {
+      const openingStockId = toId(openingStock);
+      const stockLabel =
+        getName(openingStock?.referenceId, "") ||
+        getName(
+          purchase.stockItems?.find(
+            (item) => String(toId(item.openingStockId)) === String(openingStockId)
+          )?.referenceId,
+          "Stock"
+        );
+
+      (openingStock?.stockHistory || []).forEach((entry, index) => {
+        if (String(toId(entry.referenceId)) !== String(purchase._id)) return;
+
+        const historyId = entry._id
+          ? String(entry._id)
+          : `${openingStockId}-${entry.changedAt || index}-${entry.operation || ""}`;
+
+        if (seenHistoryIds.has(historyId)) return;
+        seenHistoryIds.add(historyId);
+
+        entries.push({
+          ...entry,
+          openingStockId,
+          stockLabel,
+        });
+      });
+    });
+
+    return sortNewestFirst(entries);
+  })();
 
   // Initial purchase snapshot saved when the purchase was created
   const initialPurchase =
@@ -458,6 +499,50 @@ function PurchaseView() {
                               {formatMoney(initialPurchase?.totalAmount)}
                             </Info>
                           </div>
+
+                          {(() => {
+                            const initialStockRows =
+                              Array.isArray(initialPurchase?.stockItems) &&
+                              initialPurchase.stockItems.length > 0
+                                ? initialPurchase.stockItems
+                                : initialPurchase?.referenceId
+                                ? [initialPurchase]
+                                : [];
+
+                            if (!initialStockRows.length) return null;
+
+                            return (
+                              <div className="pv-gap">
+                                <h4>Initial Stock Details</h4>
+                                {initialStockRows.map((stock, stockIndex) => (
+                                  <div
+                                    className="pv-stock-item"
+                                    key={stock._id || stockIndex}
+                                  >
+                                    <h4>Stock Item {stockIndex + 1}</h4>
+                                    <div className="pv-grid">
+                                      <Info label="Type">{stock.type}</Info>
+                                      <Info label="Category">
+                                        {getName(stock.category)}
+                                      </Info>
+                                      <Info label="Item">
+                                        {getName(stock.referenceId)}
+                                      </Info>
+                                      <Info label="Quantity">{stock.quantity}</Info>
+                                      <Info label="Unit">{stock.unit}</Info>
+                                      <Info label="CFT">{stock.cft}</Info>
+                                      <Info label="Cubic Meter">
+                                        {stock.cubicMeter}
+                                      </Info>
+                                    </div>
+                                    {stock.pieces?.length > 0 && (
+                                      <PieceTable pieces={stock.pieces} />
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </HistoryCard>
 
                         {purchaseHistory.map((history, index) => (
@@ -631,6 +716,9 @@ function PurchaseView() {
                               }
                               date={entry.changedAt}
                             >
+                              <p className="pv-stock-history-label">
+                                Stock: {entry.stockLabel || "Stock"}
+                              </p>
                               <div className="pv-stock-comparison">
                                 <div>
                                   <h4>Before Update</h4>
