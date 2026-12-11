@@ -366,8 +366,30 @@ function FinishedMaterialsFiled() {
 
   const handleAmountChange = (e) => {
     const { name, value } = e.target;
-    setAmountFormData((prev) => ({ ...prev, [name]: value }));
+
+    setAmountFormData((prev) => ({
+      ...prev,
+      [name]: value,
+      ...(name === "category" ? { fieldName: "" } : {}),
+    }));
   };
+
+  // Fields belonging to the selected finished-material category
+  const selectedAmountCategory = categories.find(
+    (category) => category.name === amountFormData.category
+  );
+
+  const amountCategoryFields = selectedAmountCategory
+    ? categoryFields.filter((item) => {
+        const fieldCategoryId =
+          item.categoryId?._id ||
+          item.categoryId ||
+          item.category?._id ||
+          item.category;
+
+        return String(fieldCategoryId) === String(selectedAmountCategory._id);
+      })
+    : [];
 
   const handleAddAmount = () => {
     setAmountFormData({ category: "", fieldName: "", amount: "" });
@@ -586,26 +608,47 @@ function FinishedMaterialsFiled() {
                 <div className="form-grid">
                   <div className="form-group">
                     <label>Category <span>*</span></label>
-                    <input
-                      type="text"
+                    <select
                       name="category"
                       value={amountFormData.category}
                       onChange={handleAmountChange}
-                      placeholder="Enter category (e.g. KAMAZ)"
                       required
-                    />
+                    >
+                      <option value="">Select category</option>
+                      {categories.map((category) => (
+                        <option key={category._id} value={category.name}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="form-group">
                     <label>Field Name <span>*</span></label>
-                    <input
-                      type="text"
+                    <select
                       name="fieldName"
                       value={amountFormData.fieldName}
                       onChange={handleAmountChange}
-                      placeholder="Enter field name (e.g. Base)"
+                      disabled={!amountFormData.category || amountCategoryFields.length === 0}
                       required
-                    />
+                    >
+                      <option value="">
+                        {!amountFormData.category
+                          ? "Select category first"
+                          : amountCategoryFields.length === 0
+                            ? "No fields available"
+                            : "Select field name"}
+                      </option>
+                      {amountCategoryFields.map((field) => {
+                        const fieldLabel =
+                          field.label || field.fieldName || field.key;
+                        return (
+                          <option key={field._id} value={fieldLabel}>
+                            {fieldLabel}
+                          </option>
+                        );
+                      })}
+                    </select>
                   </div>
 
                   <div className="form-group">
