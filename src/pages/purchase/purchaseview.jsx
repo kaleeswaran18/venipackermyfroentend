@@ -445,11 +445,9 @@ function PurchaseView() {
                     {getName(purchase.location)}
                   </Info>
 
-                  <Info label="Type">{purchase.type}</Info>
+                 
 
-                  <Info label="Category">
-                    {getName(purchase.category)}
-                  </Info>
+                 
                 </div>
 
                 {purchaseHistory.length > 0 && (
