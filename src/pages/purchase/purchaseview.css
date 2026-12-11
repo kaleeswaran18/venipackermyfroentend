@@ -1,4 +1,5 @@
-/* Purchase view page (uses the base styles from purchase.css) */
+
+/* Purchase view page */
 
 .pv-actions {
   display: flex;
@@ -41,6 +42,8 @@
   margin-top: 16px;
 }
 
+/* Payment Status */
+
 .pv-badge {
   display: inline-block;
   padding: 6px 16px;
@@ -64,12 +67,7 @@
   color: #b91c1c;
 }
 
-.pv-remarks {
-  margin: 0;
-  color: #25334b;
-  font-size: 14px;
-  white-space: pre-wrap;
-}
+/* Messages */
 
 .pv-message {
   padding: 24px;
@@ -79,19 +77,6 @@
 
 .pv-error {
   color: #b91c1c;
-}
-
-@media (max-width: 1200px) {
-  .pv-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 700px) {
-  .pv-grid,
-  .pv-grid-3 {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Purchase Audit History */
@@ -199,6 +184,32 @@
   color: #64748b;
 }
 
+.pv-history-title {
+  color: #1556b8;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+/* Stock Items */
+
+.pv-stock-item {
+  padding: 16px;
+  margin-bottom: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.pv-stock-item h3,
+.pv-stock-item h4 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #183b68;
+}
+
+/* Stock History */
+
 .pv-stock-comparison {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -214,62 +225,50 @@
   margin: 0 0 12px;
 }
 
-.pv-history-title {
-  color: #1556b8;
-  font-weight: 600;
-  margin-bottom: 12px;
+.pv-stock-history-label {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: #eff6ff;
+  color: #294b75;
+  font-size: 13px;
+  font-weight: 700;
 }
 
-@media (max-width: 768px) {
-  .pv-stock-comparison {
-    grid-template-columns: 1fr;
-  }
+/* Purchase Remarks */
 
-  .pv-change-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-.pv-stock-item {
-  padding: 16px;
-  margin-bottom: 16px;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
-}
-
-.pv-stock-item h3 {
-  margin: 0 0 16px;
-  font-size: 16px;
-  font-weight: 600;
-}/* Purchase Remarks - structured stock cards */
 .pv-remarks-panel {
   display: flex;
   flex-direction: column;
   gap: 16px;
   color: #183153;
 }
+
 .pv-remarks-text {
   margin: 0;
   white-space: pre-line;
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
+
 .pv-remarks-stock-group {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
+
 .pv-remarks-subtitle {
   color: #294b75;
   font-size: 14px;
   font-weight: 700;
 }
+
 .pv-remarks-stock-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
 }
+
 .pv-remarks-stock-card {
   min-width: 0;
   padding: 14px 16px;
@@ -280,11 +279,13 @@
   flex-direction: column;
   gap: 9px;
 }
+
 .pv-remarks-stock-card-top {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+
 .pv-remarks-stock-index {
   display: inline-flex;
   align-items: center;
@@ -297,22 +298,26 @@
   font-size: 12px;
   font-weight: 800;
 }
+
 .pv-remarks-stock-label {
   color: #72839a;
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
 }
+
 .pv-remarks-stock-name {
   color: #203b5d;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+
 .pv-remarks-stock-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
 }
+
 .pv-remarks-stock-meta span {
   padding: 5px 8px;
   border-radius: 6px;
@@ -320,6 +325,7 @@
   color: #405a79;
   font-size: 12px;
 }
+
 .pv-remarks-stock-raw {
   margin: 0;
   color: #405a79;
@@ -327,6 +333,40 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+/* Responsive */
+
+@media (max-width: 1200px) {
+  .pv-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .pv-stock-comparison {
+    grid-template-columns: 1fr;
+  }
+
+  .pv-change-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 700px) {
+  .pv-grid,
+  .pv-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 600px) {
-  .pv-remarks-stock-grid { grid-template-columns: 1fr; }
+  .pv-remarks-stock-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pv-history-card-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
