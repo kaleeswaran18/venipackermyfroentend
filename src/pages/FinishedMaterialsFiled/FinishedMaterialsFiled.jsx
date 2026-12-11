@@ -455,7 +455,7 @@ function FinishedMaterialsFiled() {
     // Keep the exact text entered by the user (for example, "57.20").
     // Do not convert it to Number before sending the request.
     const trimmedAmount = amountValue.trim();
-    if (!/^\\d+(\\.\\d+)?$/.test(trimmedAmount)) {
+    if (!/^\d+(\.\d+)?$/.test(trimmedAmount)) {
       showToast("error", "Invalid Amount", "Enter a valid amount.");
       return;
     }
