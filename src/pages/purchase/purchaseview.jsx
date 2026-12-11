@@ -988,7 +988,7 @@ function PurchaseView() {
                 <div className="pv-remarks-panel">
                   {(() => {
                     const normalizedRemarks = String(purchase.remarks || "")
-                      .replace(/\\n/g, "\n")
+                      .replace(/\\+n/g, "\n")
                       .trim();
                     const remarkLines = normalizedRemarks
                       .split(/\r?\n/)
@@ -1017,7 +1017,9 @@ function PurchaseView() {
                               <div className="pv-remarks-stock-grid">
                                 {stockLines.map((line, index) => {
                                   const cleanLine = line.replace(/^\d+[.)]\s*/, "");
-                                  const rateMatch = cleanLine.match(/rate\s+of\s+piece\s*₹?\s*([\d,.]+)/i);
+                                  const rateMatch = cleanLine.match(
+                                    /rate\s+of\s+(\w+)\s*₹?\s*([\d,.]+)/i
+                                  );
                                   const title = cleanLine.split(/\s*\(/)[0].trim();
                                   const sizeMatch = cleanLine.match(/\(([^)]+)\)/);
                                   return (
@@ -1029,7 +1031,11 @@ function PurchaseView() {
                                       <strong className="pv-remarks-stock-name">{title || cleanLine}</strong>
                                       <div className="pv-remarks-stock-meta">
                                         {sizeMatch && <span>Size: {sizeMatch[1]}</span>}
-                                        {rateMatch && <span>Rate per piece: ₹{rateMatch[1]}</span>}
+                                        {rateMatch && (
+                                          <span>
+                                            Rate per {rateMatch[1]}: ₹{rateMatch[2]}
+                                          </span>
+                                        )}
                                       </div>
                                       {!sizeMatch && !rateMatch && <p className="pv-remarks-stock-raw">{cleanLine}</p>}
                                     </div>
