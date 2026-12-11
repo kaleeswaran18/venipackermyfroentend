@@ -557,4 +557,67 @@
   .delete-modal {
     max-width: none;
   }
+}/* =========================
+   AMOUNT MANAGEMENT TABS
+========================= */
+
+.amount-management-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 22px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  width: fit-content;
+}
+
+.amount-tab {
+  padding: 11px 20px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #525252;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.amount-tab:hover {
+  background: #f5f5f5;
+}
+
+.amount-tab.active {
+  background: #171717;
+  color: #ffffff;
+}
+
+/* =========================
+   AMOUNT DETAILS
+========================= */
+
+.amount-value {
+  color: #171717 !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* =========================
+   RESPONSIVE TABS
+========================= */
+
+@media (max-width: 600px) {
+  .amount-management-tabs {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .amount-tab {
+    flex: 1;
+    padding: 11px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
 }

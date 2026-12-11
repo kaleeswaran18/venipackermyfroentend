@@ -41,6 +41,22 @@ function FinishedMaterialsFiled() {
     name: "",
   });
 
+  // AMOUNT MANAGEMENT
+  const [activeTab, setActiveTab] = useState("amountDetails");
+  const [amounts, setAmounts] = useState([]);
+  const [showAmountForm, setShowAmountForm] = useState(false);
+  const [amountEditingId, setAmountEditingId] = useState(null);
+  const [amountFormData, setAmountFormData] = useState({
+    category: "",
+    fieldName: "",
+    amount: "",
+  });
+  const [amountDeleteModal, setAmountDeleteModal] = useState({
+    show: false,
+    id: null,
+    name: "",
+  });
+
   const showToast = (type, title, message) => {
     setToast({
       show: true,
@@ -107,9 +123,28 @@ function FinishedMaterialsFiled() {
     }
   };
 
+  // GET ALL AMOUNTS
+  const getAmounts = async () => {
+    try {
+      setLoading(true);
+      const response = await api.get("/amounts");
+      setAmounts(response.data.data || []);
+    } catch (error) {
+      console.error("Get amounts error:", error);
+      showToast(
+        "error",
+        "Load Failed",
+        error.response?.data?.message || "Failed to load amounts."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     getCategories();
     getCategoryFields();
+    getAmounts();
   }, []);
 
   const handleChange = (e) => {
@@ -325,6 +360,113 @@ function FinishedMaterialsFiled() {
     });
   };
 
+  // =========================
+  // AMOUNT MANAGEMENT
+  // =========================
+
+  const handleAmountChange = (e) => {
+    const { name, value } = e.target;
+    setAmountFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleAddAmount = () => {
+    setAmountFormData({ category: "", fieldName: "", amount: "" });
+    setAmountEditingId(null);
+    setShowAmountForm(true);
+  };
+
+  const closeAmountForm = () => {
+    setShowAmountForm(false);
+    setAmountEditingId(null);
+    setAmountFormData({ category: "", fieldName: "", amount: "" });
+  };
+
+  const handleAmountSubmit = async (e) => {
+    e.preventDefault();
+
+    const category = amountFormData.category.trim();
+    const fieldName = amountFormData.fieldName.trim();
+    const amountValue = amountFormData.amount;
+
+    if (!category || !fieldName || amountValue === "") {
+      showToast("error", "Required Fields", "Please fill all required fields.");
+      return;
+    }
+
+    const numericAmount = Number(amountValue);
+    if (!Number.isFinite(numericAmount) || numericAmount < 0) {
+      showToast("error", "Invalid Amount", "Enter a valid amount.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const payload = { category, fieldName, amount: numericAmount };
+
+      if (amountEditingId) {
+        await api.patch(`/amounts/${amountEditingId}`, payload);
+        showToast("success", "Amount Updated", "Amount updated successfully.");
+      } else {
+        await api.post("/amounts", payload);
+        showToast("success", "Amount Created", "Amount created successfully.");
+      }
+
+      closeAmountForm();
+      await getAmounts();
+    } catch (error) {
+      console.error("Save amount error:", error);
+      showToast(
+        "error",
+        "Save Failed",
+        error.response?.data?.message || "Something went wrong."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAmountEdit = (item) => {
+    setAmountFormData({
+      category: item.category || "",
+      fieldName: item.fieldName || "",
+      amount: String(item.amount ?? ""),
+    });
+    setAmountEditingId(item._id);
+    setShowAmountForm(true);
+  };
+
+  const openAmountDeleteModal = (item) => {
+    setAmountDeleteModal({
+      show: true,
+      id: item._id,
+      name: `${item.category} - ${item.fieldName}`,
+    });
+  };
+
+  const closeAmountDeleteModal = () => {
+    setAmountDeleteModal({ show: false, id: null, name: "" });
+  };
+
+  const handleAmountDelete = async () => {
+    try {
+      setLoading(true);
+      await api.delete(`/amounts/${amountDeleteModal.id}`);
+      closeAmountDeleteModal();
+      showToast("success", "Amount Deleted", "Amount deactivated successfully.");
+      await getAmounts();
+    } catch (error) {
+      console.error("Delete amount error:", error);
+      closeAmountDeleteModal();
+      showToast(
+        "error",
+        "Delete Failed",
+        error.response?.data?.message || "Failed to delete amount."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const getCategoryName = (item) => {
     return (
       item.categoryId?.name ||
@@ -376,23 +518,188 @@ function FinishedMaterialsFiled() {
         <main className="finished-materials-content">
           <div className="page-header">
             <div>
-              <h1>Finished Materials Field</h1>
-
-              <p>
-                Manage fields for finished material categories
-              </p>
+              <h1>Amount Management</h1>
+              <p>Manage amounts and finished material category fields</p>
             </div>
+
+            {activeTab === "amountDetails" ? (
+              <button
+                type="button"
+                className="add-btn"
+                onClick={handleAddAmount}
+              >
+                <Plus size={18} />
+                Add Amount
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="add-btn"
+                onClick={handleAddField}
+              >
+                <Plus size={18} />
+                Add Field
+              </button>
+            )}
+          </div>
+
+          <div className="amount-management-tabs">
+            <button
+              type="button"
+              className={activeTab === "amountDetails" ? "amount-tab active" : "amount-tab"}
+              onClick={() => {
+                setActiveTab("amountDetails");
+                setShowForm(false);
+                setShowAmountForm(false);
+              }}
+            >
+              Amount Details
+            </button>
 
             <button
               type="button"
-              className="add-btn"
-              onClick={handleAddField}
+              className={activeTab === "finishedFields" ? "amount-tab active" : "amount-tab"}
+              onClick={() => {
+                setActiveTab("finishedFields");
+                setShowForm(false);
+                setShowAmountForm(false);
+              }}
             >
-              <Plus size={18} />
-              Add Field
+              Finished Materials Field
             </button>
           </div>
 
+          {activeTab === "amountDetails" && showAmountForm && (
+            <div className="form-card">
+              <div className="form-header">
+                <h2>{amountEditingId ? "Edit Amount" : "Add Amount"}</h2>
+                <button
+                  type="button"
+                  className="close-btn"
+                  onClick={closeAmountForm}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <form onSubmit={handleAmountSubmit}>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label>Category <span>*</span></label>
+                    <input
+                      type="text"
+                      name="category"
+                      value={amountFormData.category}
+                      onChange={handleAmountChange}
+                      placeholder="Enter category (e.g. KAMAZ)"
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label>Field Name <span>*</span></label>
+                    <input
+                      type="text"
+                      name="fieldName"
+                      value={amountFormData.fieldName}
+                      onChange={handleAmountChange}
+                      placeholder="Enter field name (e.g. Base)"
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label>Amount (₹) <span>*</span></label>
+                    <input
+                      type="number"
+                      name="amount"
+                      min="0"
+                      step="0.01"
+                      value={amountFormData.amount}
+                      onChange={handleAmountChange}
+                      placeholder="Enter amount"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-actions">
+                  <button type="button" className="cancel-btn" onClick={closeAmountForm}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="save-btn" disabled={loading}>
+                    {amountEditingId ? "Update Amount" : "Save Amount"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {activeTab === "amountDetails" && (
+            <div className="table-card">
+              <div className="table-header">
+                <div>
+                  <h2>Amount Details</h2>
+                  <span>{amounts.filter((item) => item.isActive !== false).length} amounts</span>
+                </div>
+              </div>
+
+              <div className="table-wrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>S.No</th>
+                      <th>Category</th>
+                      <th>Field Name</th>
+                      <th>Amount (₹)</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading && amounts.length === 0 ? (
+                      <tr><td colSpan="5" className="empty-row">Loading...</td></tr>
+                    ) : amounts.filter((item) => item.isActive !== false).length > 0 ? (
+                      amounts
+                        .filter((item) => item.isActive !== false)
+                        .map((item, index) => (
+                          <tr key={item._id}>
+                            <td>{index + 1}</td>
+                            <td><strong>{item.category}</strong></td>
+                            <td>{item.fieldName}</td>
+                            <td>₹{Number(item.amount || 0).toLocaleString("en-IN")}</td>
+                            <td>
+                              <div className="action-buttons">
+                                <button
+                                  type="button"
+                                  className="edit-btn"
+                                  onClick={() => handleAmountEdit(item)}
+                                  title="Edit"
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="delete-btn"
+                                  onClick={() => openAmountDeleteModal(item)}
+                                  title="Delete"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                    ) : (
+                      <tr><td colSpan="5" className="empty-row">No amount details found</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "finishedFields" && (
+            <>
           {showForm && (
             <div className="form-card">
               <div className="form-header">
@@ -567,8 +874,42 @@ function FinishedMaterialsFiled() {
               </table>
             </div>
           </div>
+            </>
+          )}
         </main>
       </div>
+
+      {amountDeleteModal.show && (
+        <div className="delete-modal-overlay" onClick={closeAmountDeleteModal}>
+          <div className="delete-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="delete-modal-icon">
+              <Trash2 size={25} />
+            </div>
+            <div className="delete-modal-content">
+              <h3>Delete Amount?</h3>
+              <p>
+                Are you sure you want to delete{" "}
+                <strong>{amountDeleteModal.name}</strong>?
+              </p>
+              <span>This will deactivate the amount. Its history remains stored.</span>
+            </div>
+            <div className="delete-modal-actions">
+              <button type="button" className="delete-cancel-btn" onClick={closeAmountDeleteModal}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="delete-confirm-btn"
+                onClick={handleAmountDelete}
+                disabled={loading}
+              >
+                <Trash2 size={16} />
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {deleteModal.show && (
         <div
