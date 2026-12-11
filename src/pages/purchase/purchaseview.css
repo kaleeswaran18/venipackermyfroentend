@@ -230,3 +230,16 @@
     flex-direction: column;
   }
 }
+.pv-stock-item {
+  padding: 16px;
+  margin-bottom: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.pv-stock-item h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+}

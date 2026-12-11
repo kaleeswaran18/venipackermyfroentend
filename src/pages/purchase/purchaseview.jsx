@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ShoppingCart, ArrowLeft, Edit, ChevronDown } from "lucide-react";
@@ -110,6 +109,7 @@ function PieceTable({ pieces = [] }) {
     (total, piece) => total + getPieceCft(piece),
     0
   );
+
   const totalCubicMeter = getCubicMeter(totalCft);
 
   return (
@@ -127,6 +127,7 @@ function PieceTable({ pieces = [] }) {
             <th>Cubic Meter</th>
           </tr>
         </thead>
+
         <tbody>
           {pieces.map((piece, index) => {
             const cft = getPieceCft(piece);
@@ -147,10 +148,17 @@ function PieceTable({ pieces = [] }) {
               </tr>
             );
           })}
+
           <tr>
-            <td colSpan={6}><strong>Total</strong></td>
-            <td><strong>{totalCft.toFixed(4)}</strong></td>
-            <td><strong>{totalCubicMeter.toFixed(6)}</strong></td>
+            <td colSpan={6}>
+              <strong>Total</strong>
+            </td>
+            <td>
+              <strong>{totalCft.toFixed(4)}</strong>
+            </td>
+            <td>
+              <strong>{totalCubicMeter.toFixed(6)}</strong>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -183,7 +191,6 @@ function PurchaseView() {
   const { id } = useParams();
 
   const [purchase, setPurchase] = useState(null);
-  const [itemName, setItemName] = useState("-");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -193,6 +200,7 @@ function PurchaseView() {
   const [showAmountHistory, setShowAmountHistory] = useState(false);
   const [showRemarksHistory, setShowRemarksHistory] = useState(false);
 
+  // Load purchase and resolve names for all stock rows
   useEffect(() => {
     const load = async () => {
       try {
@@ -202,32 +210,56 @@ function PurchaseView() {
         const response = await api.get(`/purchases/${id}`);
         const data = response.data?.data;
 
-        setPurchase(data);
-
-        if (data) {
-          try {
-            const endpoint =
-              data.type === "nail"
-                ? "/nails"
-                : data.type === "consumable"
-                ? "/consumables"
-                : "/items";
-
-            const listResponse = await api.get(endpoint);
-
-            const found = (listResponse.data?.data || []).find(
-              (item) =>
-                String(item._id) === String(toId(data.referenceId))
-            );
-
-            setItemName(getName(found, toId(data.referenceId) || "-"));
-          } catch (itemError) {
-            console.error("Item name load error:", itemError);
-          }
+        if (!data) {
+          setPurchase(null);
+          return;
         }
+
+        // Support multiple stock items and old single-stock records
+        const sourceRows =
+          Array.isArray(data.stockItems) && data.stockItems.length > 0
+            ? data.stockItems
+            : [data];
+
+        const endpoints = ["/items", "/nails", "/consumables"];
+
+        const listResults = await Promise.allSettled(
+          endpoints.map((endpoint) => api.get(endpoint))
+        );
+
+        const stockNameMap = new Map();
+
+        listResults.forEach((result) => {
+          if (result.status !== "fulfilled") return;
+
+          (result.value.data?.data || []).forEach((entry) => {
+            stockNameMap.set(String(entry._id), getName(entry, "-"));
+          });
+        });
+
+        const updatedStockRows = sourceRows.map((stock) => {
+          const referenceId = toId(stock.referenceId);
+          const populatedName = getName(stock.referenceId, "");
+
+          return {
+            ...stock,
+            displayName:
+              populatedName ||
+              stockNameMap.get(String(referenceId)) ||
+              referenceId ||
+              "-",
+          };
+        });
+
+        setPurchase({
+          ...data,
+          stockItems: updatedStockRows,
+        });
       } catch (err) {
         console.error("Load purchase error:", err);
-        setError(err.response?.data?.message || "Failed to load purchase.");
+        setError(
+          err.response?.data?.message || "Failed to load purchase."
+        );
       } finally {
         setLoading(false);
       }
@@ -242,11 +274,6 @@ function PurchaseView() {
       : purchase?.paymentStatus === "Partially Paid"
       ? "partial"
       : "unpaid";
-
-  const isNewItem =
-    (purchase?.pieces?.length || 0) > 0 ||
-    Number(purchase?.cft || 0) > 0 ||
-    Number(purchase?.cubicMeter || 0) > 0;
 
   // Helper: newest history entry first
   const sortNewestFirst = (entries = []) =>
@@ -368,12 +395,20 @@ function PurchaseView() {
               <Section title="1. Purchase Details">
                 <div className="pv-grid">
                   <Info label="Purchase No">{purchase.purchaseNo}</Info>
+
                   <Info label="Purchase Date">
                     {formatDate(purchase.purchaseDate)}
                   </Info>
-                  <Info label="Location">{getName(purchase.location)}</Info>
+
+                  <Info label="Location">
+                    {getName(purchase.location)}
+                  </Info>
+
                   <Info label="Type">{purchase.type}</Info>
-                  <Info label="Category">{getName(purchase.category)}</Info>
+
+                  <Info label="Category">
+                    {getName(purchase.category)}
+                  </Info>
                 </div>
 
                 {purchaseHistory.length > 0 && (
@@ -388,8 +423,11 @@ function PurchaseView() {
                         Purchase Details Update History (
                         {purchaseHistory.length})
                       </span>
+
                       <ChevronDown
-                        className={showPurchaseHistory ? "rotated" : ""}
+                        className={
+                          showPurchaseHistory ? "rotated" : ""
+                        }
                       />
                     </button>
 
@@ -403,15 +441,19 @@ function PurchaseView() {
                             <Info label="Purchase No">
                               {initialPurchase?.purchaseNo}
                             </Info>
+
                             <Info label="Purchase Date">
                               {formatDate(initialPurchase?.purchaseDate)}
                             </Info>
+
                             <Info label="Amount">
                               {formatMoney(initialPurchase?.amount)}
                             </Info>
+
                             <Info label="Tax">
                               {formatMoney(initialPurchase?.taxAmount)}
                             </Info>
+
                             <Info label="Total">
                               {formatMoney(initialPurchase?.totalAmount)}
                             </Info>
@@ -460,9 +502,11 @@ function PurchaseView() {
                             <Info label="Purchase No">
                               {purchase.purchaseNo}
                             </Info>
+
                             <Info label="Purchase Date">
                               {formatDate(purchase.purchaseDate)}
                             </Info>
+
                             <Info label="Supplier">
                               {purchase.supplierName}
                             </Info>
@@ -476,39 +520,93 @@ function PurchaseView() {
 
               {/* 2. STOCK DETAILS */}
               <Section title="2. Stock Details">
-                <div className="pv-grid">
-                  <Info label="Item">{itemName}</Info>
+                {(purchase.stockItems || []).length === 0 ? (
+                  <p className="pv-message">
+                    No stock details available.
+                  </p>
+                ) : (
+                  (purchase.stockItems || []).map((stock, index) => {
+                    const hasPieceDetails =
+                      (stock.pieces?.length || 0) > 0;
 
-                  {isNewItem ? (
-                    <>
-                      <Info label="CFT">{purchase.cft}</Info>
-                      <Info label="Cubic Meter">{purchase.cubicMeter}</Info>
-                    </>
-                  ) : (
-                    <>
-                      <Info label="Quantity">{purchase.quantity}</Info>
-                      <Info label="Unit">{purchase.unit}</Info>
-                    </>
-                  )}
-                </div>
+                    const hasCftDetails =
+                      Number(stock.cft || 0) > 0 ||
+                      Number(stock.cubicMeter || 0) > 0;
 
-                {purchase.pieces?.length > 0 && (
-                  <div className="pv-gap">
-                    <PieceTable pieces={purchase.pieces} />
-                  </div>
+                    const typeLabel =
+                      stock.type === "item"
+                        ? "Items"
+                        : stock.type === "nail"
+                        ? "Nail"
+                        : stock.type === "consumable"
+                        ? "Consumable"
+                        : stock.type || "-";
+
+                    return (
+                      <div
+                        className="pv-stock-item"
+                        key={stock._id || index}
+                      >
+                        <h3>Stock Item {index + 1}</h3>
+
+                        <div className="pv-grid">
+                          <Info label="Type">{typeLabel}</Info>
+
+                          <Info label="Category">
+                            {getName(stock.category)}
+                          </Info>
+
+                          <Info label="Item">
+                            {stock.displayName}
+                          </Info>
+
+                          <Info label="Quantity">
+                            {stock.quantity}
+                          </Info>
+
+                          <Info label="Unit">
+                            {stock.unit}
+                          </Info>
+
+                          {(hasPieceDetails || hasCftDetails) && (
+                            <>
+                              <Info label="CFT">
+                                {Number(stock.cft || 0).toFixed(4)}
+                              </Info>
+
+                              <Info label="Cubic Meter">
+                                {Number(stock.cubicMeter || 0).toFixed(6)}
+                              </Info>
+                            </>
+                          )}
+                        </div>
+
+                        {hasPieceDetails && (
+                          <div className="pv-gap">
+                            <PieceTable pieces={stock.pieces} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
 
                 {stockHistory.length > 0 && (
                   <div className="pv-history">
                     <button
                       className="pv-history-toggle"
-                      onClick={() => setShowStockHistory(!showStockHistory)}
+                      onClick={() =>
+                        setShowStockHistory(!showStockHistory)
+                      }
                     >
                       <span>
                         Stock Update History ({stockHistory.length})
                       </span>
+
                       <ChevronDown
-                        className={showStockHistory ? "rotated" : ""}
+                        className={
+                          showStockHistory ? "rotated" : ""
+                        }
                       />
                     </button>
 
@@ -556,9 +654,15 @@ function PurchaseView() {
               {/* 3. SUPPLIER DETAILS */}
               <Section title="3. Supplier Details">
                 <div className="pv-grid pv-grid-3">
-                  <Info label="Supplier Name">{purchase.supplierName}</Info>
+                  <Info label="Supplier Name">
+                    {purchase.supplierName}
+                  </Info>
+
                   <Info label="Phone">{purchase.supplierPhone}</Info>
-                  <Info label="Address">{purchase.supplierAddress}</Info>
+
+                  <Info label="Address">
+                    {purchase.supplierAddress}
+                  </Info>
                 </div>
 
                 {supplierHistory.length > 0 && (
@@ -572,8 +676,11 @@ function PurchaseView() {
                       <span>
                         Supplier Update History ({supplierHistory.length})
                       </span>
+
                       <ChevronDown
-                        className={showSupplierHistory ? "rotated" : ""}
+                        className={
+                          showSupplierHistory ? "rotated" : ""
+                        }
                       />
                     </button>
 
@@ -617,10 +724,22 @@ function PurchaseView() {
               {/* 4. AMOUNT DETAILS */}
               <Section title="4. Amount Details">
                 <div className="pv-grid">
-                  <Info label="Amount">{formatMoney(purchase.amount)}</Info>
-                  <Info label="Tax">{formatMoney(purchase.taxAmount)}</Info>
-                  <Info label="Total">{formatMoney(purchase.totalAmount)}</Info>
-                  <Info label="Paid">{formatMoney(purchase.paidAmount)}</Info>
+                  <Info label="Amount">
+                    {formatMoney(purchase.amount)}
+                  </Info>
+
+                  <Info label="Tax">
+                    {formatMoney(purchase.taxAmount)}
+                  </Info>
+
+                  <Info label="Total">
+                    {formatMoney(purchase.totalAmount)}
+                  </Info>
+
+                  <Info label="Paid">
+                    {formatMoney(purchase.paidAmount)}
+                  </Info>
+
                   <Info label="Pending">
                     {formatMoney(purchase.pendingAmount)}
                   </Info>
@@ -636,13 +755,18 @@ function PurchaseView() {
                   <div className="pv-history">
                     <button
                       className="pv-history-toggle"
-                      onClick={() => setShowAmountHistory(!showAmountHistory)}
+                      onClick={() =>
+                        setShowAmountHistory(!showAmountHistory)
+                      }
                     >
                       <span>
                         Amount Update History ({amountHistory.length})
                       </span>
+
                       <ChevronDown
-                        className={showAmountHistory ? "rotated" : ""}
+                        className={
+                          showAmountHistory ? "rotated" : ""
+                        }
                       />
                     </button>
 
@@ -785,8 +909,11 @@ function PurchaseView() {
                       <span>
                         Remarks Update History ({remarksHistory.length})
                       </span>
+
                       <ChevronDown
-                        className={showRemarksHistory ? "rotated" : ""}
+                        className={
+                          showRemarksHistory ? "rotated" : ""
+                        }
                       />
                     </button>
 
