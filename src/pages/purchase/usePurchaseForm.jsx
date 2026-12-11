@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../api/axios";
@@ -55,7 +56,7 @@ const toId = (value) =>
 
 const toInputDate = (value) => (value ? String(value).slice(0, 10) : "");
 
-// ISO / Date -> "YYYY-MM-DDTHH:mm" in LOCAL time (value for <input type="datetime-local">)
+// ISO / Date -> "YYYY-MM-DDTHH:mm" in LOCAL time
 export const toInputDateTime = (value) => {
   if (!value) return "";
 
@@ -91,7 +92,8 @@ export const formatDateTime = (value) => {
     .replace(",", "");
 };
 
-export const formatMoney = (value) => Number(value || 0).toLocaleString("en-IN");
+export const formatMoney = (value) =>
+  Number(value || 0).toLocaleString("en-IN");
 
 export const formatDate = (date) => {
   if (!date) return "-";
@@ -117,6 +119,10 @@ export default function usePurchaseForm(purchaseId) {
 
   // ---------- form ----------
   const [form, setForm] = useState(createInitialForm());
+
+  // Complete purchase response for multi-stock edit mode
+  const [purchaseData, setPurchaseData] = useState(null);
+
   const [pieces, setPieces] = useState([createPiece()]);
   const [paymentHistory, setPaymentHistory] = useState([]);
 
@@ -142,14 +148,15 @@ export default function usePurchaseForm(purchaseId) {
       try {
         setLoading(true);
 
-        const [loc, cat, items, nails, consumables, sizes] = await Promise.all([
-          api.get("/locations"),
-          api.get("/item-categories"),
-          api.get("/items"),
-          api.get("/nails"),
-          api.get("/consumables"),
-          api.get("/piece-size"),
-        ]);
+        const [loc, cat, items, nails, consumables, sizes] =
+          await Promise.all([
+            api.get("/locations"),
+            api.get("/item-categories"),
+            api.get("/items"),
+            api.get("/nails"),
+            api.get("/consumables"),
+            api.get("/piece-size"),
+          ]);
 
         const locationData = loc.data?.data || [];
 
@@ -191,6 +198,11 @@ export default function usePurchaseForm(purchaseId) {
 
       if (!p) return;
 
+      // Store the complete API response.
+      // NewPurchase.jsx can use purchaseData.stockItems
+      // to rebuild the multi-stock table.
+      setPurchaseData(p);
+
       setForm({
         ...createInitialForm(),
         purchaseNo: p.purchaseNo || "",
@@ -219,7 +231,6 @@ export default function usePurchaseForm(purchaseId) {
               width: piece.width ?? "",
               height: piece.height ?? "",
               inch: piece.inch ?? "",
-              
               count: piece.count ?? "",
             }))
           : [createPiece()]
@@ -229,9 +240,10 @@ export default function usePurchaseForm(purchaseId) {
         setPaymentHistory(
           p.paymentHistory.map((payment) => ({
             id: `${Date.now()}-${Math.random()}`,
-            _id: payment._id, // DB id, sent back so the backend knows it is an existing payment
-            saved: true, // already stored in DB => edit only, no delete
-            paymentDate: toInputDateTime(payment.paymentDate) || getNowLocal(),
+            _id: payment._id,
+            saved: true,
+            paymentDate:
+              toInputDateTime(payment.paymentDate) || getNowLocal(),
             amount: Number(payment.amount || 0),
             paymentMode: payment.paymentMode || "Cash",
             referenceNo: payment.referenceNo || "",
@@ -239,12 +251,13 @@ export default function usePurchaseForm(purchaseId) {
           }))
         );
       } else if (Number(p.paidAmount || 0) > 0) {
-        // old record: only paidAmount was saved, so keep it as one opening payment
+        // Old record: only paidAmount was saved.
         setPaymentHistory([
           {
             id: `${Date.now()}-${Math.random()}`,
             saved: true,
-            paymentDate: toInputDateTime(p.purchaseDate) || getNowLocal(),
+            paymentDate:
+              toInputDateTime(p.purchaseDate) || getNowLocal(),
             amount: Number(p.paidAmount),
             paymentMode: "Cash",
             referenceNo: "",
@@ -289,18 +302,24 @@ export default function usePurchaseForm(purchaseId) {
       ? nailsMaster
       : consumablesMaster;
 
-  // Total = Amount + Tax, Paid = sum of payments, Pending = Total - Paid
-  const round2 = (number) => Math.round((number + Number.EPSILON) * 100) / 100;
+  // Total = Amount + Tax, Paid = sum of payments
+  const round2 = (number) =>
+    Math.round((number + Number.EPSILON) * 100) / 100;
 
   const totalAmount = round2(
     Number(form.amount || 0) + Number(form.taxAmount || 0)
   );
 
   const paidAmount = round2(
-    paymentHistory.reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
+    paymentHistory.reduce(
+      (sum, payment) => sum + Number(payment.amount || 0),
+      0
+    )
   );
 
-  const pendingAmount = round2(Math.max(totalAmount - paidAmount, 0));
+  const pendingAmount = round2(
+    Math.max(totalAmount - paidAmount, 0)
+  );
 
   const paymentStatus =
     totalAmount > 0 && pendingAmount === 0
@@ -348,7 +367,9 @@ export default function usePurchaseForm(purchaseId) {
   const handleItemChange = (event) => {
     const { value } = event.target;
 
-    const master = itemOptions.find((item) => String(item._id) === String(value));
+    const master = itemOptions.find(
+      (item) => String(item._id) === String(value)
+    );
 
     setForm((current) => ({
       ...current,
@@ -357,9 +378,10 @@ export default function usePurchaseForm(purchaseId) {
     }));
   };
 
-  // Restore a tab-specific stock editor draft without clearing other purchase fields.
+  // Restore a tab-specific stock editor draft.
   const restoreStockDraft = (draft) => {
     if (!draft) return;
+
     setForm((current) => ({
       ...current,
       type: draft.type || "item",
@@ -370,6 +392,7 @@ export default function usePurchaseForm(purchaseId) {
       cft: draft.cft ?? "",
       cubicMeter: draft.cubicMeter ?? "",
     }));
+
     setPieces(
       draft.pieces?.length
         ? draft.pieces.map((piece) => ({ ...piece }))
@@ -391,7 +414,6 @@ export default function usePurchaseForm(purchaseId) {
               pieceSizeId,
               width: selectedSize?.width ?? "",
               height: selectedSize?.height ?? "",
-
               inch: selectedSize?.inch ?? "",
             }
           : piece
@@ -401,25 +423,32 @@ export default function usePurchaseForm(purchaseId) {
 
   const handlePieceChange = (id, field, value) =>
     setPieces((current) =>
-      current.map((piece) => (piece.id === id ? { ...piece, [field]: value } : piece))
+      current.map((piece) =>
+        piece.id === id ? { ...piece, [field]: value } : piece
+      )
     );
 
-  const addPiece = () => setPieces((current) => [...current, createPiece()]);
+  const addPiece = () =>
+    setPieces((current) => [...current, createPiece()]);
 
   const removePiece = (id) =>
     setPieces((current) =>
-      current.length === 1 ? [createPiece()] : current.filter((piece) => piece.id !== id)
+      current.length === 1
+        ? [createPiece()]
+        : current.filter((piece) => piece.id !== id)
     );
 
   // ---------- payments ----------
-  // new payment => saved: false (edit + delete allowed until it is stored)
   const addPayment = (payment) =>
     setPaymentHistory((current) => [
       ...current,
-      { id: `${Date.now()}-${Math.random()}`, ...payment, saved: false },
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        ...payment,
+        saved: false,
+      },
     ]);
 
-  // edit keeps the same id and the same saved flag
   const updatePayment = (id, data) =>
     setPaymentHistory((current) =>
       current.map((payment) =>
@@ -434,7 +463,6 @@ export default function usePurchaseForm(purchaseId) {
 
   // ---------- reset ----------
   const handleReset = () => {
-    // edit mode: reset = reload the saved purchase
     if (isEdit) {
       loadPurchase();
       return;
@@ -445,6 +473,7 @@ export default function usePurchaseForm(purchaseId) {
       locationId: locations[0]?._id || current.locationId,
     }));
 
+    setPurchaseData(null);
     setPieces([createPiece()]);
     setPaymentHistory([]);
   };
@@ -453,8 +482,6 @@ export default function usePurchaseForm(purchaseId) {
   const handleSubmit = async (event, stockRows = []) => {
     event.preventDefault();
 
-    // Stock rows are staged in the React table. The editor referenceId is
-    // cleared after each Add Item, so validate the staged rows instead.
     if (!Array.isArray(stockRows) || stockRows.length === 0) {
       showToast(
         "error",
@@ -465,19 +492,23 @@ export default function usePurchaseForm(purchaseId) {
     }
 
     if (!form.supplierName.trim()) {
-      showToast("error", "Supplier Required", "Please enter the supplier name.");
+      showToast(
+        "error",
+        "Supplier Required",
+        "Please enter the supplier name."
+      );
       return;
     }
 
-    // Resolve category IDs from master data as a fallback. The UI label
-    // ("New Item" / "Used Item") is retained separately for display.
+    // Resolve category IDs from master data as a fallback.
     const normalizedStockRows = stockRows.map((row) => {
-      const matchedCategory = row.type === "item"
-        ? itemCategories.find(
-            (category) =>
-              normalizeKey(category.name) === normalizeKey(row.category)
-          )
-        : null;
+      const matchedCategory =
+        row.type === "item"
+          ? itemCategories.find(
+              (category) =>
+                normalizeKey(category.name) === normalizeKey(row.category)
+            )
+          : null;
 
       return {
         ...row,
@@ -516,13 +547,19 @@ export default function usePurchaseForm(purchaseId) {
       showToast(
         "error",
         "Stock Details Incomplete",
-        `Please check the ${issue} for "${invalidStockRow.name || "stock row"}".`
+        `Please check the ${issue} for "${
+          invalidStockRow.name || "stock row"
+        }".`
       );
       return;
     }
 
     if (totalAmount <= 0) {
-      showToast("error", "Amount Required", "Add stock rows with a valid rate.");
+      showToast(
+        "error",
+        "Amount Required",
+        "Add stock rows with a valid rate."
+      );
       return;
     }
 
@@ -536,8 +573,8 @@ export default function usePurchaseForm(purchaseId) {
     }
 
     // Keep the existing API's single-stock fields backward compatible.
-    // The full stockItems array is included for the backend integration phase.
     const firstStockRow = normalizedStockRows[0];
+
     const firstRowIsNewItem =
       firstStockRow.type === "item" &&
       firstStockRow.category === "New Item";
@@ -554,7 +591,9 @@ export default function usePurchaseForm(purchaseId) {
 
     const stockItemsPayload = normalizedStockRows.map((row) => ({
       type: row.type,
-      ...(row.type === "item" && { category: row.categoryId }),
+      ...(row.type === "item" && {
+        category: row.categoryId,
+      }),
       referenceId: row.referenceId,
       quantity: Number(row.quantity || 0),
       unit: row.unit || (row.category === "New Item" ? "pcs" : "kg"),
@@ -609,6 +648,7 @@ export default function usePurchaseForm(purchaseId) {
       paidAmount,
       pendingAmount,
       paymentStatus,
+
       paymentHistory: paymentHistory.map((payment) => ({
         ...(payment._id && { _id: payment._id }),
         paymentDate: new Date(payment.paymentDate).toISOString(),
@@ -637,7 +677,11 @@ export default function usePurchaseForm(purchaseId) {
       } else {
         await api.post("/purchases", payload);
 
-        showToast("success", "Purchase Saved", "Purchase saved successfully.");
+        showToast(
+          "success",
+          "Purchase Saved",
+          "Purchase saved successfully."
+        );
 
         handleReset();
         setRefreshKey((key) => key + 1);
@@ -664,6 +708,7 @@ export default function usePurchaseForm(purchaseId) {
 
     // form state
     form,
+    purchaseData,
     pieces,
     paymentHistory,
     loading,

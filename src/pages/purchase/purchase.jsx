@@ -418,6 +418,7 @@ function NewPurchase() {
     itemOptions,
     pieceSizes,
     form,
+    purchaseData,
     pieces,
     paymentHistory,
     loading,
@@ -453,6 +454,8 @@ function NewPurchase() {
   const [stockTab, setStockTab] = useState("item");
   const [itemMode, setItemMode] = useState("newitem");
   const [draftStockRows, setDraftStockRows] = useState([]);
+  const [stockRowsReady, setStockRowsReady] = useState(!id);
+  const hydratedPurchaseRef = useRef("");
   const [editingStockRowId, setEditingStockRowId] = useState(null);
   const [stockRate, setStockRate] = useState("");
   const [manualRemarks, setManualRemarks] = useState("");
@@ -532,6 +535,99 @@ function NewPurchase() {
       if (key === "newitem" || key === "useditem") setItemMode(key);
     }
   }, [form.type, form.category, itemCategories]);
+
+  // Load all saved stock rows when opening an existing purchase.
+  // purchaseData is supplied by usePurchaseForm after GET /purchases/:id.
+  useEffect(() => {
+    if (!isEdit || !purchaseData?._id) return;
+    if (hydratedPurchaseRef.current === String(purchaseData._id)) return;
+
+    const getId = (value) =>
+      value && typeof value === "object" ? value._id || value.id || "" : value || "";
+
+    const getName = (value) =>
+      value && typeof value === "object" ? value.name || value.itemName || "" : "";
+
+    const sourceRows = Array.isArray(purchaseData.stockItems) && purchaseData.stockItems.length
+      ? purchaseData.stockItems
+      : [{
+          type: purchaseData.type,
+          category: purchaseData.category,
+          referenceId: purchaseData.referenceId,
+          quantity: purchaseData.quantity,
+          unit: purchaseData.unit,
+          amount: purchaseData.amount,
+          cft: purchaseData.cft,
+          cubicMeter: purchaseData.cubicMeter,
+          pieces: purchaseData.pieces || [],
+        }];
+
+    const rows = sourceRows.map((stock, index) => {
+      const categoryName = getName(stock.category) ||
+        itemCategories.find((entry) => String(entry._id) === String(getId(stock.category)))?.name || "";
+      const categoryKey = normalizeCategoryName(categoryName);
+      const category = stock.type === "item"
+        ? categoryKey === "newitem" ? "New Item"
+          : categoryKey === "useditem" ? "Used Item"
+          : categoryName || "-"
+        : "-";
+
+      const rowPieces = (stock.pieces || []).map((piece, pieceIndex) => ({
+        id: String(piece._id || `${purchaseData._id}-${index}-piece-${pieceIndex}`),
+        pieceSizeId: getId(piece.pieceSizeId),
+        width: piece.width ?? "",
+        height: piece.height ?? "",
+        inch: piece.inch ?? "",
+        count: piece.count ?? "",
+      }));
+
+      const quantity = Number(stock.quantity ?? 0);
+      const amount = Number(stock.amount ?? 0);
+      const rate = Number(stock.rate ?? (quantity > 0 ? amount / quantity : 0));
+      const sizeLabels = [...new Set(rowPieces
+        .filter((piece) => Number(piece.count || 0) > 0)
+        .map((piece) => `${Number(piece.width || 0)} × ${Number(piece.height || 0)} × ${Number(piece.inch || 0)}`))];
+
+      const totals = getPiecesTotals(rowPieces);
+      const referenceName = getName(stock.referenceId) || "Selected item";
+
+      return {
+        id: String(stock._id || `${purchaseData._id}-stock-${index}`),
+        type: stock.type || "item",
+        category,
+        categoryId: getId(stock.category),
+        referenceId: getId(stock.referenceId),
+        name: referenceName,
+        sizeLabel: sizeLabels.join(", "),
+        quantity: quantity || (rowPieces.length
+          ? rowPieces.reduce((sum, piece) => sum + Number(piece.count || 0), 0)
+          : 0),
+        unit: stock.unit || (category === "New Item" ? "pcs" : "kg"),
+        rate,
+        amount: amount || quantity * rate,
+        cft: Number(stock.cft ?? totals.cft),
+        cubicMeter: Number(stock.cubicMeter ?? totals.cubicMeter),
+        pieces: rowPieces,
+      };
+    });
+
+    setDraftStockRows(rows);
+    stockDraftsRef.current = {};
+    setEditingStockRowId(null);
+    setStockRate("");
+
+    const savedRemarks = String(purchaseData.remarks || "");
+    const additionalMatch = savedRemarks.match(/Additional Remarks:\\s*([\\s\\S]*)$/i);
+    setManualRemarks(additionalMatch ? additionalMatch[1].trim() : "");
+
+    if (rows[0]) {
+      setStockTab(rows[0].type || "item");
+      setItemMode(rows[0].category === "Used Item" ? "useditem" : "newitem");
+    }
+
+    hydratedPurchaseRef.current = String(purchaseData._id);
+    setStockRowsReady(true);
+  }, [isEdit, purchaseData, itemCategories]);
 
   const selectedStockItem = itemOptions.find(
     (entry) => String(entry._id) === String(form.referenceId)
@@ -730,6 +826,8 @@ function NewPurchase() {
 
   // Keep Amount Details in sync with all stock line amounts.
   useEffect(() => {
+    if (!stockRowsReady) return;
+
     const amount = stockRowsTotal.toFixed(2);
     handleChange({ target: { name: "amount", value: amount } });
     const tax = calcTax(amount, taxPercent);
@@ -741,7 +839,7 @@ function NewPurchase() {
       manualRemarks.trim() ? `Additional Remarks:\\n${manualRemarks.trim()}` : "",
     ].filter(Boolean).join("\\n\\n");
     handleChange({ target: { name: "remarks", value: combinedRemarks } });
-  }, [draftStockRows, taxPercent, manualRemarks]);
+  }, [draftStockRows, taxPercent, manualRemarks, stockRowsReady]);
 
   // Edit mode: work out the percentage from the saved amount + tax amount
   useEffect(() => {
@@ -761,6 +859,8 @@ function NewPurchase() {
     setTaxPercent("");
     stockDraftsRef.current = {};
     setDraftStockRows([]);
+    setStockRowsReady(true);
+    hydratedPurchaseRef.current = "";
     setEditingStockRowId(null);
     setStockRate("");
     setManualRemarks("");
@@ -1124,7 +1224,7 @@ function NewPurchase() {
                     </tbody>
                   </table>
                 </div>
-                <p className="stock-ui-note">Multiple stock rows are currently staged in the React UI. Backend save integration will be handled in the next phase.</p>
+                <p className="stock-ui-note">Saved stock rows are loaded here when editing. Add, update, or remove rows before saving.</p>
               </div>
             </SectionCard>
 
