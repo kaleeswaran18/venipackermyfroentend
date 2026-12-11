@@ -370,3 +370,51 @@
     flex-direction: column;
   }
 }
+/* Purchase Remarks - Table Design */
+
+.pv-remarks-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pv-remarks-stock-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pv-remarks-subtitle {
+  color: #1556b8;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.pv-remarks-stock-group .purchase-table {
+  min-width: 850px;
+}
+
+.pv-remarks-stock-group .purchase-table th {
+  background: #e8f0fb;
+  color: #183b68;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.pv-remarks-stock-group .purchase-table td {
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.pv-remarks-stock-group .purchase-table tbody tr:hover {
+  background: #f5f9ff;
+}
+
+.pv-remarks-text {
+  padding: 14px 16px;
+  border: 1px solid #dce5f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  line-height: 1.6;
+}
