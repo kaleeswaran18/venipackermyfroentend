@@ -617,7 +617,7 @@ function NewPurchase() {
     setStockRate("");
 
     const savedRemarks = String(purchaseData.remarks || "");
-    const additionalMatch = savedRemarks.match(/Additional Remarks:\\s*([\\s\\S]*)$/i);
+    const additionalMatch = savedRemarks.match(/Additional Remarks:\s*([\s\S]*)$/i);
     setManualRemarks(additionalMatch ? additionalMatch[1].trim() : "");
 
     if (rows[0]) {
@@ -821,7 +821,7 @@ function NewPurchase() {
           : row.unit || "unit";
 
       return `${index + 1}. ${typeLabel} ${row.name}${size} rate of ${rateUnit} ₹${Number(row.rate || 0).toFixed(2)}`;
-    }).join("\\n");
+    }).join("\n");
   };
 
   // Keep Amount Details in sync with all stock line amounts.
@@ -835,9 +835,9 @@ function NewPurchase() {
 
     const generatedRemarks = buildStockRemarks(draftStockRows);
     const combinedRemarks = [
-      generatedRemarks ? `Stock Details:\\n${generatedRemarks}` : "",
-      manualRemarks.trim() ? `Additional Remarks:\\n${manualRemarks.trim()}` : "",
-    ].filter(Boolean).join("\\n\\n");
+      generatedRemarks ? `Stock Details:\n${generatedRemarks}` : "",
+      manualRemarks.trim() ? `Additional Remarks:\n${manualRemarks.trim()}` : "",
+    ].filter(Boolean).join("\n\n");
     handleChange({ target: { name: "remarks", value: combinedRemarks } });
   }, [draftStockRows, taxPercent, manualRemarks, stockRowsReady]);
 
@@ -1336,23 +1336,81 @@ function NewPurchase() {
 
             {/* 6. REMARKS + ACTIONS */}
             <SectionCard number={6} title="Purchase Remarks">
-              <div className="purchase-remarks-row">
+              <div className="purchase-remarks-layout">
                 <div className="purchase-remarks-fields">
-                  <label className="stock-remarks-label">Auto Stock Details</label>
-                  <textarea
-                    value={buildStockRemarks(draftStockRows)}
-                    readOnly
-                    className="readonly"
-                    placeholder="Added stock details will appear here automatically."
-                    rows={Math.min(Math.max(draftStockRows.length + 1, 3), 10)}
-                  />
-                  <label className="stock-remarks-label">Additional Remarks</label>
-                  <textarea
-                    value={manualRemarks}
-                    onChange={(event) => setManualRemarks(event.target.value)}
-                    placeholder="Enter additional purchase remarks"
-                    rows={3}
-                  />
+                  <div className="purchase-remarks-stock-section">
+                    <div className="purchase-remarks-heading">
+                      <span className="purchase-remarks-heading-dot" />
+                      <span>Auto Stock Details</span>
+                      <span className="purchase-remarks-count">
+                        {draftStockRows.length} {draftStockRows.length === 1 ? "Item" : "Items"}
+                      </span>
+                    </div>
+
+                    {draftStockRows.length === 0 ? (
+                      <div className="purchase-remarks-empty">
+                        Added stock details will appear here automatically.
+                      </div>
+                    ) : (
+                      <div className="purchase-remarks-stock-grid">
+                        {draftStockRows.map((row, index) => {
+                          const typeLabel =
+                            row.type === "item"
+                              ? row.category === "New Item" ? "New Item" : "Used Item"
+                              : row.type === "nail" ? "Nail" : "Consumable";
+                          const rateUnit =
+                            row.category === "New Item" || row.unit === "pcs"
+                              ? "piece"
+                              : row.unit || "unit";
+
+                          return (
+                            <article className="purchase-remarks-stock-card" key={row.id}>
+                              <div className="purchase-remarks-card-top">
+                                <span className="purchase-remarks-index">{String(index + 1).padStart(2, "0")}</span>
+                                <span className="purchase-remarks-type">{typeLabel}</span>
+                              </div>
+
+                              <h4 className="purchase-remarks-item-name">{row.name || "Selected item"}</h4>
+
+                              {row.category === "New Item" && row.sizeLabel && (
+                                <div className="purchase-remarks-size">
+                                  Size: {row.sizeLabel}
+                                </div>
+                              )}
+
+                              <div className="purchase-remarks-card-details">
+                                <div>
+                                  <span>Quantity</span>
+                                  <strong>{row.quantity} {row.unit || ""}</strong>
+                                </div>
+                                <div>
+                                  <span>Rate / {rateUnit}</span>
+                                  <strong>{rupee(row.rate)}</strong>
+                                </div>
+                                <div className="purchase-remarks-line-total">
+                                  <span>Amount</span>
+                                  <strong>{rupee(row.amount)}</strong>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="purchase-remarks-additional">
+                    <label className="stock-remarks-label" htmlFor="purchaseAdditionalRemarks">
+                      Additional Remarks
+                    </label>
+                    <textarea
+                      id="purchaseAdditionalRemarks"
+                      value={manualRemarks}
+                      onChange={(event) => setManualRemarks(event.target.value)}
+                      placeholder="Enter additional purchase remarks"
+                      rows={3}
+                    />
+                  </div>
                 </div>
 
                 <div className="purchase-actions">
