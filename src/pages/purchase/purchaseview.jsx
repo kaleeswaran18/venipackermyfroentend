@@ -1031,98 +1031,71 @@ function PurchaseView() {
                               Stock Details
                             </div>
 
-                            <div className="pv-remarks-stock-grid">
-                              {stockRows.map((stock, index) => {
-                                const pieces = Array.isArray(stock.pieces)
-                                  ? stock.pieces
-                                  : [];
+                            <div className="purchase-table-wrap">
+                              <table className="purchase-table">
+                                <thead>
+                                  <tr>
+                                    <th>#</th>
+                                    <th>Item Name</th>
+                                    <th>Type</th>
+                                    <th>Size</th>
+                                    <th>Quantity</th>
+                                    <th>Rate</th>
+                                    <th>Amount</th>
+                                  </tr>
+                                </thead>
 
-                                const pieceSizes = pieces
-                                  .map((piece) =>
-                                    [
-                                      piece.width,
-                                      piece.height,
-                                      piece.inch,
-                                    ]
-                                      .filter(
-                                        (value) =>
-                                          value !== null &&
-                                          value !== undefined &&
-                                          value !== ""
+                                <tbody>
+                                  {stockRows.map((stock, index) => {
+                                    const pieces = Array.isArray(stock.pieces)
+                                      ? stock.pieces
+                                      : [];
+
+                                    const size = pieces
+                                      .map((piece) =>
+                                        [
+                                          piece.width,
+                                          piece.height,
+                                          piece.inch,
+                                        ]
+                                          .filter(
+                                            (value) =>
+                                              value !== null &&
+                                              value !== undefined &&
+                                              value !== ""
+                                          )
+                                          .join(" × ")
                                       )
-                                      .join(" × ")
-                                  )
-                                  .filter(Boolean);
+                                      .filter(Boolean)
+                                      .join(", ");
 
-                                const rate = Number(stock.rate || 0);
-                                const rateUnit = pieces.length > 0
-                                  ? "piece"
-                                  : stock.unit || "unit";
+                                    const rateUnit =
+                                      pieces.length > 0
+                                        ? "piece"
+                                        : stock.unit || "unit";
 
-                                return (
-                                  <div
-                                    className="pv-remarks-stock-card"
-                                    key={stock._id || index}
-                                  >
-                                    <div className="pv-remarks-stock-card-top">
-                                      <span className="pv-remarks-stock-index">
-                                        {String(index + 1).padStart(2, "0")}
-                                      </span>
-                                      <span className="pv-remarks-stock-label">
-                                        STOCK ITEM
-                                      </span>
-                                    </div>
-
-                                    <strong className="pv-remarks-stock-name">
-                                      {stock.displayName ||
-                                        getName(stock.referenceId, "Stock")}
-                                    </strong>
-
-                                    <div className="pv-remarks-stock-meta">
-                                      {stock.type && (
-                                        <span>
-                                          Type: {stock.type}
-                                        </span>
-                                      )}
-
-                                      {pieceSizes.map((size, sizeIndex) => (
-                                        <span key={`${size}-${sizeIndex}`}>
-                                          Size: {size}
-                                        </span>
-                                      ))}
-
-                                      {stock.quantity !== null &&
-                                        stock.quantity !== undefined && (
-                                          <span>
-                                            Quantity: {stock.quantity}{" "}
-                                            {stock.unit || ""}
-                                          </span>
-                                        )}
-
-                                      {rate > 0 && (
-                                        <span>
-                                          Rate per {rateUnit}: {formatMoney(rate)}
-                                        </span>
-                                      )}
-
-                                      {Number(stock.amount || 0) > 0 && (
-                                        <span>
-                                          Amount: {formatMoney(stock.amount)}
-                                        </span>
-                                      )}
-                                    </div>
-
-                                    {pieces.length === 0 &&
-                                      pieceSizes.length === 0 &&
-                                      !stock.quantity &&
-                                      !(rate > 0) && (
-                                        <p className="pv-remarks-stock-raw">
-                                          Stock details available
-                                        </p>
-                                      )}
-                                  </div>
-                                );
-                              })}
+                                    return (
+                                      <tr key={stock._id || index}>
+                                        <td>{index + 1}</td>
+                                        <td>
+                                          {stock.displayName ||
+                                            getName(stock.referenceId, "Stock")}
+                                        </td>
+                                        <td>{stock.type || "-"}</td>
+                                        <td>{size || "-"}</td>
+                                        <td>
+                                          {stock.quantity ?? "-"}{" "}
+                                          {stock.unit || ""}
+                                        </td>
+                                        <td>
+                                          {formatMoney(stock.rate)} / {rateUnit}
+                                        </td>
+                                        <td>{formatMoney(stock.amount)}</td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
                           </div>
                         )}
