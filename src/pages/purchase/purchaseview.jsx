@@ -7,7 +7,7 @@ import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import "./purchase.css";
 import "./purchaseview.css";
-import "./purchase-remarks.css";
+
 
 const formatMoney = (value) =>
   `₹${Number(value || 0).toLocaleString("en-IN")}`;
