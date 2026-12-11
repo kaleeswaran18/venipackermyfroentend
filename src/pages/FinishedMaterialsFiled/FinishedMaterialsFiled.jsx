@@ -48,8 +48,8 @@ function FinishedMaterialsFiled() {
   const [showAmountForm, setShowAmountForm] = useState(false);
   const [amountEditingId, setAmountEditingId] = useState(null);
   const [amountFormData, setAmountFormData] = useState({
-    category: "",
-    fieldName: "",
+    categoryId: "",
+    fieldNameId: "",
     amount: "",
   });
   const [amountDeleteModal, setAmountDeleteModal] = useState({
@@ -398,7 +398,7 @@ function FinishedMaterialsFiled() {
     setAmountFormData((prev) => ({
       ...prev,
       [name]: value,
-      ...(name === "category" ? { fieldName: "" } : {}),
+      ...(name === "categoryId" ? { fieldNameId: "" } : {}),
     }));
   };
 
@@ -410,7 +410,7 @@ function FinishedMaterialsFiled() {
   );
 
   const selectedAmountCategory = amountCategoryOptions.find(
-    (product) => String(product._id) === String(amountFormData.category)
+    (product) => String(product._id) === String(amountFormData.categoryId)
   );
 
   // Category fields belong to the parent category (M CITY), not the product ID.
@@ -429,7 +429,7 @@ function FinishedMaterialsFiled() {
     : [];
 
   const handleAddAmount = () => {
-    setAmountFormData({ category: "", fieldName: "", amount: "" });
+    setAmountFormData({ categoryId: "", fieldNameId: "", amount: "" });
     setAmountEditingId(null);
     setShowAmountForm(true);
   };
@@ -437,20 +437,17 @@ function FinishedMaterialsFiled() {
   const closeAmountForm = () => {
     setShowAmountForm(false);
     setAmountEditingId(null);
-    setAmountFormData({ category: "", fieldName: "", amount: "" });
+    setAmountFormData({ categoryId: "", fieldNameId: "", amount: "" });
   };
 
   const handleAmountSubmit = async (e) => {
     e.preventDefault();
 
-    const selectedCategory = amountCategoryOptions.find(
-      (item) => String(item._id) === String(amountFormData.category)
-    );
-    const category = selectedCategory?.name || "";
-    const fieldName = amountFormData.fieldName.trim();
+    const categoryId = amountFormData.categoryId;
+    const fieldNameId = amountFormData.fieldNameId;
     const amountValue = amountFormData.amount;
 
-    if (!category || !fieldName || amountValue === "") {
+    if (!categoryId || !fieldNameId || amountValue === "") {
       showToast("error", "Required Fields", "Please fill all required fields.");
       return;
     }
@@ -463,7 +460,12 @@ function FinishedMaterialsFiled() {
 
     try {
       setLoading(true);
-      const payload = { category, fieldName, amount: numericAmount };
+      // Send MongoDB ObjectIds instead of display names.
+      const payload = {
+        categoryId,
+        fieldNameId,
+        amount: numericAmount,
+      };
 
       if (amountEditingId) {
         await api.patch(`/amounts/${amountEditingId}`, payload);
@@ -488,12 +490,15 @@ function FinishedMaterialsFiled() {
   };
 
   const handleAmountEdit = (item) => {
-    const matchedCategory = amountCategoryOptions.find(
-      (category) => category.name === item.category
-    );
+    const categoryId =
+      item.categoryId?._id || item.categoryId || "";
+
+    const fieldNameId =
+      item.fieldNameId?._id || item.fieldNameId || "";
+
     setAmountFormData({
-      category: matchedCategory?._id || "",
-      fieldName: item.fieldName || "",
+      categoryId: String(categoryId),
+      fieldNameId: String(fieldNameId),
       amount: String(item.amount ?? ""),
     });
     setAmountEditingId(item._id);
@@ -504,7 +509,7 @@ function FinishedMaterialsFiled() {
     setAmountDeleteModal({
       show: true,
       id: item._id,
-      name: `${item.category} - ${item.fieldName}`,
+      name: `${getAmountCategoryName(item)} - ${getAmountFieldName(item)}`,
     });
   };
 
@@ -530,6 +535,29 @@ function FinishedMaterialsFiled() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const getAmountCategoryName = (item) => {
+    const categoryId = item.categoryId?._id || item.categoryId;
+    return (
+      item.categoryId?.name ||
+      amountCategoryOptions.find(
+        (product) => String(product._id) === String(categoryId)
+      )?.name ||
+      item.category ||
+      "-"
+    );
+  };
+
+  const getAmountFieldName = (item) => {
+    return (
+      item.fieldNameId?.label ||
+      item.fieldNameId?.key ||
+      item.fieldNameId?.fieldName ||
+      item.fieldNameId?.name ||
+      item.fieldName ||
+      "-"
+    );
   };
 
   const getCategoryName = (item) => {
@@ -652,8 +680,8 @@ function FinishedMaterialsFiled() {
                   <div className="form-group">
                     <label>Category <span>*</span></label>
                     <select
-                      name="category"
-                      value={amountFormData.category}
+                      name="categoryId"
+                      value={amountFormData.categoryId}
                       onChange={handleAmountChange}
                       required
                     >
@@ -669,14 +697,14 @@ function FinishedMaterialsFiled() {
                   <div className="form-group">
                     <label>Field Name <span>*</span></label>
                     <select
-                      name="fieldName"
-                      value={amountFormData.fieldName}
+                      name="fieldNameId"
+                      value={amountFormData.fieldNameId}
                       onChange={handleAmountChange}
-                      disabled={!amountFormData.category || amountCategoryFields.length === 0}
+                      disabled={!amountFormData.categoryId || amountCategoryFields.length === 0}
                       required
                     >
                       <option value="">
-                        {!amountFormData.category
+                        {!amountFormData.categoryId
                           ? "Select category first"
                           : amountCategoryFields.length === 0
                             ? "No fields available"
@@ -686,7 +714,7 @@ function FinishedMaterialsFiled() {
                         const fieldLabel =
                           field.label || field.fieldName || field.key;
                         return (
-                          <option key={field._id} value={fieldLabel}>
+                          <option key={field._id} value={field._id}>
                             {fieldLabel}
                           </option>
                         );
@@ -750,8 +778,8 @@ function FinishedMaterialsFiled() {
                         .map((item, index) => (
                           <tr key={item._id}>
                             <td>{index + 1}</td>
-                            <td><strong>{item.category}</strong></td>
-                            <td>{item.fieldName}</td>
+                            <td><strong>{getAmountCategoryName(item)}</strong></td>
+                            <td>{getAmountFieldName(item)}</td>
                             <td>₹{Number(item.amount || 0).toLocaleString("en-IN")}</td>
                             <td>
                               <div className="action-buttons">
