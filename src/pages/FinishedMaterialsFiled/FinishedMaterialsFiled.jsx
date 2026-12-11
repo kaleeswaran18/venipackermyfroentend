@@ -45,6 +45,7 @@ function FinishedMaterialsFiled() {
   // AMOUNT MANAGEMENT
   const [activeTab, setActiveTab] = useState("amountDetails");
   const [amounts, setAmounts] = useState([]);
+  const [amountCategoryFilter, setAmountCategoryFilter] = useState("all");
   const [showAmountForm, setShowAmountForm] = useState(false);
   const [amountEditingId, setAmountEditingId] = useState(null);
   const [amountFormData, setAmountFormData] = useState({
@@ -582,6 +583,29 @@ function FinishedMaterialsFiled() {
     );
   };
 
+  // Category filter options for the Amount Details table
+  const amountTableCategoryOptions = [
+    ...new Map(
+      amounts
+        .filter((item) => item.isActive !== false)
+        .map((item) => {
+          const id = item.categoryId?._id || item.categoryId || "";
+          const name = item.categoryId?.name || item.category || "";
+          return [String(id), { id: String(id), name }];
+        })
+        .filter(([id, option]) => id && option.name)
+    ).values(),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+
+  const filteredAmounts = amounts.filter((item) => {
+    if (item.isActive === false) return false;
+
+    if (amountCategoryFilter === "all") return true;
+
+    const itemCategoryId = item.categoryId?._id || item.categoryId || "";
+    return String(itemCategoryId) === String(amountCategoryFilter);
+  });
+
   const getAmountFieldName = (item) => {
     return (
       item.fieldNameId?.label ||
@@ -851,7 +875,23 @@ function FinishedMaterialsFiled() {
               <div className="table-header">
                 <div>
                   <h2>Amount Details</h2>
-                  <span>{amounts.filter((item) => item.isActive !== false).length} amounts</span>
+                  <span>{filteredAmounts.length} amounts</span>
+                </div>
+
+                <div className="form-group" style={{ minWidth: "220px", marginBottom: 0 }}>
+                  <label htmlFor="amount-category-filter">Filter by Category</label>
+                  <select
+                    id="amount-category-filter"
+                    value={amountCategoryFilter}
+                    onChange={(e) => setAmountCategoryFilter(e.target.value)}
+                  >
+                    <option value="all">All Categories</option>
+                    {amountTableCategoryOptions.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -869,10 +909,8 @@ function FinishedMaterialsFiled() {
                   <tbody>
                     {loading && amounts.length === 0 ? (
                       <tr><td colSpan="5" className="empty-row">Loading...</td></tr>
-                    ) : amounts.filter((item) => item.isActive !== false).length > 0 ? (
-                      amounts
-                        .filter((item) => item.isActive !== false)
-                        .map((item, index) => (
+                    ) : filteredAmounts.length > 0 ? (
+                      filteredAmounts.map((item, index) => (
                           <tr key={item._id}>
                             <td>{index + 1}</td>
                             <td><strong>{getAmountCategoryName(item)}</strong></td>
