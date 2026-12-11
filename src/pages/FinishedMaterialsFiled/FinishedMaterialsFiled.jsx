@@ -501,7 +501,7 @@ function FinishedMaterialsFiled() {
     setAmountFormData({
       categoryId: String(categoryId),
       fieldNameId: String(fieldNameId),
-      amount: String(item.amount ?? ""),
+      amount: getAmountValue(item.amount),
     });
     setAmountEditingId(item._id);
     setShowAmountForm(true);
@@ -560,6 +560,17 @@ function FinishedMaterialsFiled() {
       item.fieldName ||
       "-"
     );
+  };
+
+  // Convert MongoDB Decimal128 JSON values into display/edit strings.
+  const getAmountValue = (amount) => {
+    if (amount && typeof amount === "object") {
+      return amount.$numberDecimal ?? amount.toString?.() ?? "";
+    }
+
+    return amount === undefined || amount === null
+      ? ""
+      : String(amount);
   };
 
   const getCategoryName = (item) => {
@@ -781,7 +792,7 @@ function FinishedMaterialsFiled() {
                             <td>{index + 1}</td>
                             <td><strong>{getAmountCategoryName(item)}</strong></td>
                             <td>{getAmountFieldName(item)}</td>
-                            <td>₹{String(item.amount ?? "")}</td>
+                            <td>₹{getAmountValue(item.amount)}</td>
                             <td>
                               <div className="action-buttons">
                                 <button
