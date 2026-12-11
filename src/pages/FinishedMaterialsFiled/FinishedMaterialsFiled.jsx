@@ -452,19 +452,21 @@ function FinishedMaterialsFiled() {
       return;
     }
 
-    const numericAmount = Number(amountValue);
-    if (!Number.isFinite(numericAmount) || numericAmount < 0) {
+    // Keep the exact text entered by the user (for example, "57.20").
+    // Do not convert it to Number before sending the request.
+    const trimmedAmount = amountValue.trim();
+    if (!/^\\d+(\\.\\d+)?$/.test(trimmedAmount)) {
       showToast("error", "Invalid Amount", "Enter a valid amount.");
       return;
     }
 
     try {
       setLoading(true);
-      // Send MongoDB ObjectIds instead of display names.
+      // Send ObjectIds and the amount exactly as entered.
       const payload = {
         categoryId,
         fieldNameId,
-        amount: numericAmount,
+        amount: trimmedAmount,
       };
 
       if (amountEditingId) {
@@ -725,10 +727,9 @@ function FinishedMaterialsFiled() {
                   <div className="form-group">
                     <label>Amount (₹) <span>*</span></label>
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
                       name="amount"
-                      min="0"
-                      step="0.01"
                       value={amountFormData.amount}
                       onChange={handleAmountChange}
                       placeholder="Enter amount"
@@ -780,7 +781,7 @@ function FinishedMaterialsFiled() {
                             <td>{index + 1}</td>
                             <td><strong>{getAmountCategoryName(item)}</strong></td>
                             <td>{getAmountFieldName(item)}</td>
-                            <td>₹{Number(item.amount || 0).toLocaleString("en-IN")}</td>
+                            <td>₹{String(item.amount ?? "")}</td>
                             <td>
                               <div className="action-buttons">
                                 <button
