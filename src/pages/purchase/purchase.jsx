@@ -610,6 +610,7 @@ function NewPurchase() {
       id: editingStockRowId || `${Date.now()}-${Math.random()}`,
       type: stockTab,
       category: activeCategory,
+      categoryId: stockTab === "item" ? form.category : "",
       referenceId: form.referenceId,
       name: selectedStockItem?.name || "Selected item",
       sizeLabel: newItemRow
@@ -878,7 +879,10 @@ function NewPurchase() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="purchase-form">
+          <form
+            onSubmit={(event) => handleSubmit(event, draftStockRows)}
+            className="purchase-form"
+          >
             {/* 1. PURCHASE DETAILS */}
             <SectionCard number={1} title="Purchase Details">
               <div className="purchase-grid purchase-grid-3">

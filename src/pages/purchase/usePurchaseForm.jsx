@@ -450,16 +450,17 @@ export default function usePurchaseForm(purchaseId) {
   };
 
   // ---------- save ----------
-  const handleSubmit = async (event) => {
+  const handleSubmit = async (event, stockRows = []) => {
     event.preventDefault();
 
-    if (!form.referenceId) {
-      showToast("error", "Item Required", "Please select an item.");
-      return;
-    }
-
-    if (isItem && !form.category) {
-      showToast("error", "Category Required", "Please select a category.");
+    // Stock rows are staged in the React table. The editor referenceId is
+    // cleared after each Add Item, so validate the staged rows instead.
+    if (!Array.isArray(stockRows) || stockRows.length === 0) {
+      showToast(
+        "error",
+        "Stock Details Required",
+        "Please add at least one item, nail or consumable to the Stock Details table."
+      );
       return;
     }
 
@@ -468,47 +469,34 @@ export default function usePurchaseForm(purchaseId) {
       return;
     }
 
-    const usedPieces = pieces
-      .filter((piece) => Number(piece.count || 0) > 0)
-      .map((piece) => ({
-        pieceSizeId: piece.pieceSizeId,
-        width: Number(piece.width || 0),
-        height: Number(piece.height || 0),
-        inch: Number(piece.inch || 0),
-       
-        count: Number(piece.count || 0),
-      }));
+    const invalidStockRow = stockRows.find((row) => {
+      if (!row.referenceId) return true;
+      if (row.type === "item" && !row.categoryId) return true;
 
-    if (isNewItem) {
-      const hasValue =
-        Number(form.cft || 0) > 0 ||
-        Number(form.cubicMeter || 0) > 0 ||
-        usedPieces.length > 0;
-
-      if (usedPieces.some((piece) => !piece.pieceSizeId)) {
-        showToast(
-          "error",
-          "Piece Size Required",
-          "Please select a piece size for every added piece."
-        );
-        return;
+      if (row.category === "New Item") {
+        return !Array.isArray(row.pieces) ||
+          row.pieces.length === 0 ||
+          row.pieces.some(
+            (piece) =>
+              !piece.pieceSizeId ||
+              Number(piece.count || 0) <= 0
+          );
       }
 
-      if (!hasValue) {
-        showToast(
-          "error",
-          "Stock Details Required",
-          "Enter CFT, cubic meter or piece counts."
-        );
-        return;
-      }
-    } else if (Number(form.quantity || 0) <= 0) {
-      showToast("error", "Quantity Required", "Enter a quantity greater than 0.");
+      return Number(row.quantity || 0) <= 0;
+    });
+
+    if (invalidStockRow) {
+      showToast(
+        "error",
+        "Stock Details Incomplete",
+        `Please check the item, category, size and quantity for "${invalidStockRow.name || "stock row"}".`
+      );
       return;
     }
 
     if (totalAmount <= 0) {
-      showToast("error", "Amount Required", "Enter the purchase amount.");
+      showToast("error", "Amount Required", "Add stock rows with a valid rate.");
       return;
     }
 
@@ -521,26 +509,68 @@ export default function usePurchaseForm(purchaseId) {
       return;
     }
 
+    // Keep the existing API's single-stock fields backward compatible.
+    // The full stockItems array is included for the backend integration phase.
+    const firstStockRow = stockRows[0];
+    const firstRowIsNewItem =
+      firstStockRow.type === "item" &&
+      firstStockRow.category === "New Item";
+
+    const firstRowPieces = (firstStockRow.pieces || [])
+      .filter((piece) => Number(piece.count || 0) > 0)
+      .map((piece) => ({
+        pieceSizeId: piece.pieceSizeId,
+        width: Number(piece.width || 0),
+        height: Number(piece.height || 0),
+        inch: Number(piece.inch || 0),
+        count: Number(piece.count || 0),
+      }));
+
+    const normalizedStockRows = stockRows.map((row) => ({
+      type: row.type,
+      ...(row.type === "item" && { category: row.categoryId }),
+      referenceId: row.referenceId,
+      quantity: Number(row.quantity || 0),
+      unit: row.unit || (row.category === "New Item" ? "pcs" : "kg"),
+      cft: Number(row.cft || 0),
+      cubicMeter: Number(row.cubicMeter || 0),
+      pieces: (row.pieces || [])
+        .filter((piece) => Number(piece.count || 0) > 0)
+        .map((piece) => ({
+          pieceSizeId: piece.pieceSizeId,
+          width: Number(piece.width || 0),
+          height: Number(piece.height || 0),
+          inch: Number(piece.inch || 0),
+          count: Number(piece.count || 0),
+        })),
+      rate: Number(row.rate || 0),
+      amount: Number(row.amount || 0),
+    }));
+
     const payload = {
       purchaseNo: form.purchaseNo.trim(),
       purchaseDate: form.purchaseDate,
       location: form.locationId,
-      type: form.type,
+      type: firstStockRow.type,
 
-      ...(isItem && { category: form.category }),
+      ...(firstStockRow.type === "item" && {
+        category: firstStockRow.categoryId,
+      }),
 
-      referenceId: form.referenceId,
+      referenceId: firstStockRow.referenceId,
 
-      ...(isNewItem
+      ...(firstRowIsNewItem
         ? {
-            cft: Number(form.cft || 0),
-            cubicMeter: Number(form.cubicMeter || 0),
-            pieces: usedPieces,
+            cft: Number(firstStockRow.cft || 0),
+            cubicMeter: Number(firstStockRow.cubicMeter || 0),
+            pieces: firstRowPieces,
           }
         : {
-            quantity: Number(form.quantity || 0),
-            unit: form.unit,
+            quantity: Number(firstStockRow.quantity || 0),
+            unit: firstStockRow.unit || "kg",
           }),
+
+      stockItems: normalizedStockRows,
 
       supplierName: form.supplierName.trim(),
       supplierPhone: form.supplierPhone.trim(),
@@ -554,9 +584,7 @@ export default function usePurchaseForm(purchaseId) {
       pendingAmount,
       paymentStatus,
       paymentHistory: paymentHistory.map((payment) => ({
-        // existing (saved) payments carry their DB _id, new payments have none
         ...(payment._id && { _id: payment._id }),
-        // "2026-11-11T12:53" (local) -> "2026-11-11T07:23:00.000Z" (ISO, with time)
         paymentDate: new Date(payment.paymentDate).toISOString(),
         amount: Number(payment.amount),
         paymentMode: payment.paymentMode,
