@@ -52,6 +52,8 @@ function FinishedMaterialsFiled() {
     fieldNameId: "",
     amount: "",
   });
+  const [categorySearch, setCategorySearch] = useState("");
+  const [showCategoryOptions, setShowCategoryOptions] = useState(false);
   const [amountDeleteModal, setAmountDeleteModal] = useState({
     show: false,
     id: null,
@@ -409,6 +411,22 @@ function FinishedMaterialsFiled() {
       String(product.categoryId?.name || "").trim().toUpperCase() === "M CITY"
   );
 
+  const filteredAmountCategoryOptions = amountCategoryOptions.filter((product) =>
+    String(product.name || "")
+      .toLowerCase()
+      .includes(categorySearch.toLowerCase().trim())
+  );
+
+  const handleAmountCategorySelect = (product) => {
+    setAmountFormData((prev) => ({
+      ...prev,
+      categoryId: product._id,
+      fieldNameId: "",
+    }));
+    setCategorySearch(product.name || "");
+    setShowCategoryOptions(false);
+  };
+
   const selectedAmountCategory = amountCategoryOptions.find(
     (product) => String(product._id) === String(amountFormData.categoryId)
   );
@@ -430,6 +448,8 @@ function FinishedMaterialsFiled() {
 
   const handleAddAmount = () => {
     setAmountFormData({ categoryId: "", fieldNameId: "", amount: "" });
+    setCategorySearch("");
+    setShowCategoryOptions(false);
     setAmountEditingId(null);
     setShowAmountForm(true);
   };
@@ -438,6 +458,8 @@ function FinishedMaterialsFiled() {
     setShowAmountForm(false);
     setAmountEditingId(null);
     setAmountFormData({ categoryId: "", fieldNameId: "", amount: "" });
+    setCategorySearch("");
+    setShowCategoryOptions(false);
   };
 
   const handleAmountSubmit = async (e) => {
@@ -498,11 +520,20 @@ function FinishedMaterialsFiled() {
     const fieldNameId =
       item.fieldNameId?._id || item.fieldNameId || "";
 
+    const selectedCategoryName =
+      item.categoryId?.name ||
+      amountCategoryOptions.find(
+        (product) => String(product._id) === String(categoryId)
+      )?.name ||
+      "";
+
     setAmountFormData({
       categoryId: String(categoryId),
       fieldNameId: String(fieldNameId),
       amount: getAmountValue(item.amount),
     });
+    setCategorySearch(selectedCategoryName);
+    setShowCategoryOptions(false);
     setAmountEditingId(item._id);
     setShowAmountForm(true);
   };
@@ -692,19 +723,73 @@ function FinishedMaterialsFiled() {
                 <div className="form-grid">
                   <div className="form-group">
                     <label>Category <span>*</span></label>
-                    <select
-                      name="categoryId"
-                      value={amountFormData.categoryId}
-                      onChange={handleAmountChange}
-                      required
-                    >
-                      <option value="">Select category</option>
-                      {amountCategoryOptions.map((product) => (
-                        <option key={product._id} value={product._id}>
-                          {product.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="amount-category-search" style={{ position: "relative" }}>
+                      <input
+                        type="text"
+                        value={categorySearch}
+                        onChange={(e) => {
+                          setCategorySearch(e.target.value);
+                          setShowCategoryOptions(true);
+                          setAmountFormData((prev) => ({
+                            ...prev,
+                            categoryId: "",
+                            fieldNameId: "",
+                          }));
+                        }}
+                        onFocus={() => setShowCategoryOptions(true)}
+                        placeholder="Search category..."
+                        autoComplete="off"
+                        required={!amountFormData.categoryId}
+                      />
+
+                      {showCategoryOptions && (
+                        <div
+                          className="amount-category-options"
+                          style={{
+                            position: "absolute",
+                            top: "100%",
+                            left: 0,
+                            right: 0,
+                            zIndex: 20,
+                            maxHeight: "220px",
+                            overflowY: "auto",
+                            background: "#fff",
+                            border: "1px solid #d1d5db",
+                            borderRadius: "8px",
+                            boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
+                          }}
+                        >
+                          {filteredAmountCategoryOptions.length > 0 ? (
+                            filteredAmountCategoryOptions.map((product) => (
+                              <button
+                                key={product._id}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => handleAmountCategorySelect(product)}
+                                style={{
+                                  display: "block",
+                                  width: "100%",
+                                  padding: "10px 12px",
+                                  textAlign: "left",
+                                  border: "none",
+                                  background:
+                                    String(product._id) === String(amountFormData.categoryId)
+                                      ? "#eff6ff"
+                                      : "#fff",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {product.name}
+                              </button>
+                            ))
+                          ) : (
+                            <div style={{ padding: "10px 12px", color: "#6b7280" }}>
+                              No categories found
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="form-group">
