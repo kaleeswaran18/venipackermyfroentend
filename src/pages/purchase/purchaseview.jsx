@@ -7,6 +7,7 @@ import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import "./purchase.css";
 import "./purchaseview.css";
+import "./purchase-remarks.css";
 
 const formatMoney = (value) =>
   `₹${Number(value || 0).toLocaleString("en-IN")}`;
@@ -445,9 +446,11 @@ function PurchaseView() {
                     {getName(purchase.location)}
                   </Info>
 
-                 
+                  <Info label="Type">{purchase.type}</Info>
 
-                 
+                  <Info label="Category">
+                    {getName(purchase.category)}
+                  </Info>
                 </div>
 
                 {purchaseHistory.length > 0 && (
@@ -982,7 +985,68 @@ function PurchaseView() {
 
               {/* 6. REMARKS */}
               <Section title="6. Purchase Remarks">
-                <p className="pv-remarks">{purchase.remarks || "-"}</p>
+                <div className="pv-remarks-panel">
+                  {(() => {
+                    const normalizedRemarks = String(purchase.remarks || "")
+                      .replace(/\\n/g, "\n")
+                      .trim();
+                    const remarkLines = normalizedRemarks
+                      .split(/\r?\n/)
+                      .map((line) => line.trim())
+                      .filter(Boolean);
+                    const stockHeaderIndex = remarkLines.findIndex((line) =>
+                      /^stock details\s*:/i.test(line)
+                    );
+                    const stockLines = stockHeaderIndex >= 0
+                      ? remarkLines.slice(stockHeaderIndex + 1)
+                      : [];
+                    const otherLines = stockHeaderIndex >= 0
+                      ? remarkLines.filter((_, index) => index !== stockHeaderIndex && index < stockHeaderIndex)
+                      : remarkLines;
+
+                    return (
+                      <>
+                        {otherLines.length > 0 && (
+                          <p className="pv-remarks-text">{otherLines.join("\n")}</p>
+                        )}
+
+                        {stockHeaderIndex >= 0 && (
+                          <div className="pv-remarks-stock-group">
+                            <div className="pv-remarks-subtitle">Stock Details</div>
+                            {stockLines.length > 0 ? (
+                              <div className="pv-remarks-stock-grid">
+                                {stockLines.map((line, index) => {
+                                  const cleanLine = line.replace(/^\d+[.)]\s*/, "");
+                                  const rateMatch = cleanLine.match(/rate\s+of\s+piece\s*₹?\s*([\d,.]+)/i);
+                                  const title = cleanLine.split(/\s*\(/)[0].trim();
+                                  const sizeMatch = cleanLine.match(/\(([^)]+)\)/);
+                                  return (
+                                    <div className="pv-remarks-stock-card" key={`${index}-${line}`}>
+                                      <div className="pv-remarks-stock-card-top">
+                                        <span className="pv-remarks-stock-index">{String(index + 1).padStart(2, "0")}</span>
+                                        <span className="pv-remarks-stock-label">STOCK ITEM</span>
+                                      </div>
+                                      <strong className="pv-remarks-stock-name">{title || cleanLine}</strong>
+                                      <div className="pv-remarks-stock-meta">
+                                        {sizeMatch && <span>Size: {sizeMatch[1]}</span>}
+                                        {rateMatch && <span>Rate per piece: ₹{rateMatch[1]}</span>}
+                                      </div>
+                                      {!sizeMatch && !rateMatch && <p className="pv-remarks-stock-raw">{cleanLine}</p>}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="pv-remarks-text">No stock details available.</p>
+                            )}
+                          </div>
+                        )}
+
+                        {!normalizedRemarks && <p className="pv-remarks-text">-</p>}
+                      </>
+                    );
+                  })()}
+                </div>
 
                 {remarksHistory.length > 0 && (
                   <div className="pv-history">
