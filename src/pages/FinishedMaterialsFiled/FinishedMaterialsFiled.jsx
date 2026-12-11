@@ -19,6 +19,7 @@ function FinishedMaterialsFiled() {
   const [showForm, setShowForm] = useState(false);
   const [categoryFields, setCategoryFields] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [finishedMaterialProducts, setFinishedMaterialProducts] = useState([]);
 
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -108,6 +109,25 @@ function FinishedMaterialsFiled() {
     }
   };
 
+  // GET FINISHED MATERIAL PRODUCTS (used by Amount Category dropdown)
+  const getFinishedMaterialProducts = async () => {
+    try {
+      const response = await api.get("/finished-material-products");
+      const productList = Array.isArray(response.data?.data)
+        ? response.data.data
+        : [];
+      setFinishedMaterialProducts(productList.filter((item) => item.isActive !== false));
+    } catch (error) {
+      console.error("Get finished material products error:", error);
+      showToast(
+        "error",
+        "Load Failed",
+        error.response?.data?.message ||
+          "Failed to load finished material products."
+      );
+    }
+  };
+
   // GET ALL CATEGORY FIELDS
   const getCategoryFields = async () => {
     try {
@@ -150,6 +170,7 @@ function FinishedMaterialsFiled() {
 
   useEffect(() => {
     getCategories();
+    getFinishedMaterialProducts();
     getCategoryFields();
     getAmounts();
   }, []);
@@ -382,19 +403,28 @@ function FinishedMaterialsFiled() {
   };
 
   // Fields belonging to the selected finished-material category
-  const selectedAmountCategory = categories.find(
-    (category) => String(category._id) === String(amountFormData.category)
+  // Only show product names whose parent category is M CITY.
+  const amountCategoryOptions = finishedMaterialProducts.filter(
+    (product) =>
+      String(product.categoryId?.name || "").trim().toUpperCase() === "M CITY"
   );
 
-  const amountCategoryFields = selectedAmountCategory
+  const selectedAmountCategory = amountCategoryOptions.find(
+    (product) => String(product._id) === String(amountFormData.category)
+  );
+
+  // Category fields belong to the parent category (M CITY), not the product ID.
+  const selectedParentCategoryId =
+    selectedAmountCategory?.categoryId?._id || selectedAmountCategory?.categoryId;
+
+  const amountCategoryFields = selectedParentCategoryId
     ? categoryFields.filter((item) => {
         const fieldCategoryId =
           item.categoryId?._id ||
           item.categoryId ||
           item.category?._id ||
           item.category;
-
-        return String(fieldCategoryId) === String(selectedAmountCategory._id);
+        return String(fieldCategoryId) === String(selectedParentCategoryId);
       })
     : [];
 
@@ -413,7 +443,7 @@ function FinishedMaterialsFiled() {
   const handleAmountSubmit = async (e) => {
     e.preventDefault();
 
-    const selectedCategory = categories.find(
+    const selectedCategory = amountCategoryOptions.find(
       (item) => String(item._id) === String(amountFormData.category)
     );
     const category = selectedCategory?.name || "";
@@ -458,7 +488,7 @@ function FinishedMaterialsFiled() {
   };
 
   const handleAmountEdit = (item) => {
-    const matchedCategory = categories.find(
+    const matchedCategory = amountCategoryOptions.find(
       (category) => category.name === item.category
     );
     setAmountFormData({
@@ -628,9 +658,9 @@ function FinishedMaterialsFiled() {
                       required
                     >
                       <option value="">Select category</option>
-                      {categories.map((category) => (
-                        <option key={category._id} value={category._id}>
-                          {category.name}
+                      {amountCategoryOptions.map((product) => (
+                        <option key={product._id} value={product._id}>
+                          {product.name}
                         </option>
                       ))}
                     </select>
