@@ -932,7 +932,7 @@ function EmployeeSalary() {
   };
 
   // =======================================================
-  // DOWNLOAD EXCEL (BASED ON LOCATION + EMPLOYEE FILTER)
+  // DOWNLOAD EXCEL (LOCATION-WISE + 7 DAYS DETAIL)
   // =======================================================
 
   const handleDownloadExcel = () => {
@@ -956,11 +956,57 @@ function EmployeeSalary() {
 
     const weekLabel = `${formatDate(weekStart)} - ${formatDate(weekEnd)}`;
 
+    // ---------- Group employees by location ----------
+    const groupMap = new Map();
+
+    filteredEmployees.forEach((employee) => {
+      const key = employee.location || "-";
+
+      if (!groupMap.has(key)) {
+        groupMap.set(key, []);
+      }
+
+      groupMap.get(key).push(employee);
+    });
+
+    const locationGroups = Array.from(groupMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, employees]) => ({ name, employees }));
+
+    // ---------- Totals helper ----------
+    const sumTotals = (list) =>
+      list.reduce(
+        (result, employee) => {
+          result.workingDays += employee.workingDays;
+          result.halfDays += employee.halfDays;
+          result.leaveDays += employee.leaveDays;
+          result.otHours += employee.otHours;
+          result.basicSalary += employee.basicSalary;
+          result.otAmount += employee.otAmount;
+          result.advance += employee.advance;
+          result.finalPayable += employee.finalPayable;
+          return result;
+        },
+        {
+          workingDays: 0,
+          halfDays: 0,
+          leaveDays: 0,
+          otHours: 0,
+          basicSalary: 0,
+          otAmount: 0,
+          advance: 0,
+          finalPayable: 0,
+        }
+      );
+
+    // =====================================================
+    // SHEET 1 : WEEKLY SALARY (LOCATION-WISE)
+    // =====================================================
+
     const header = [
       "#",
       "Employee",
       "Emp ID",
-      "Location",
       "Daily Wage (Rs.)",
       "Working Days",
       "Half Days",
@@ -973,63 +1019,7 @@ function EmployeeSalary() {
       "Status",
     ];
 
-    const rows = filteredEmployees.map((employee, index) => [
-      index + 1,
-      employee.name,
-      employee.id,
-      employee.location,
-      employee.dailyWage,
-      employee.workingDays,
-      employee.halfDays,
-      employee.leaveDays,
-      employee.otHours,
-      employee.basicSalary,
-      employee.otAmount,
-      employee.advance,
-      employee.finalPayable,
-      employee.paymentStatus,
-    ]);
-
-    const totals = filteredEmployees.reduce(
-      (result, employee) => {
-        result.workingDays += employee.workingDays;
-        result.halfDays += employee.halfDays;
-        result.leaveDays += employee.leaveDays;
-        result.otHours += employee.otHours;
-        result.basicSalary += employee.basicSalary;
-        result.otAmount += employee.otAmount;
-        result.advance += employee.advance;
-        result.finalPayable += employee.finalPayable;
-        return result;
-      },
-      {
-        workingDays: 0,
-        halfDays: 0,
-        leaveDays: 0,
-        otHours: 0,
-        basicSalary: 0,
-        otAmount: 0,
-        advance: 0,
-        finalPayable: 0,
-      }
-    );
-
-    const totalRow = [
-      "",
-      "Total",
-      "",
-      "",
-      "",
-      totals.workingDays,
-      totals.halfDays,
-      totals.leaveDays,
-      totals.otHours,
-      totals.basicSalary,
-      totals.otAmount,
-      totals.advance,
-      totals.finalPayable,
-      "",
-    ];
+    const colCount = header.length;
 
     const sheetData = [
       ["Employee Weekly Salary Report"],
@@ -1037,19 +1027,89 @@ function EmployeeSalary() {
       [`Location: ${locationLabel}`],
       [`Employee: ${employeeLabel}`],
       [],
-      header,
-      ...rows,
-      totalRow,
     ];
 
-    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+    const merges = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } },
+    ];
 
-    // Column widths
-    worksheet["!cols"] = [
+    locationGroups.forEach((group) => {
+      // Location banner
+      merges.push({
+        s: { r: sheetData.length, c: 0 },
+        e: { r: sheetData.length, c: colCount - 1 },
+      });
+
+      sheetData.push([
+        `Location: ${group.name}  (${group.employees.length} employees)`,
+      ]);
+
+      sheetData.push(header);
+
+      group.employees.forEach((employee, index) => {
+        sheetData.push([
+          index + 1,
+          employee.name,
+          employee.id,
+          employee.dailyWage,
+          employee.workingDays,
+          employee.halfDays,
+          employee.leaveDays,
+          employee.otHours,
+          employee.basicSalary,
+          employee.otAmount,
+          employee.advance,
+          employee.finalPayable,
+          employee.paymentStatus,
+        ]);
+      });
+
+      const t = sumTotals(group.employees);
+
+      sheetData.push([
+        "",
+        `${group.name} Total`,
+        "",
+        "",
+        t.workingDays,
+        t.halfDays,
+        t.leaveDays,
+        t.otHours,
+        t.basicSalary,
+        t.otAmount,
+        t.advance,
+        t.finalPayable,
+        "",
+      ]);
+
+      sheetData.push([]);
+    });
+
+    // Grand total
+    const grand = sumTotals(filteredEmployees);
+
+    sheetData.push([
+      "",
+      "GRAND TOTAL",
+      "",
+      "",
+      grand.workingDays,
+      grand.halfDays,
+      grand.leaveDays,
+      grand.otHours,
+      grand.basicSalary,
+      grand.otAmount,
+      grand.advance,
+      grand.finalPayable,
+      "",
+    ]);
+
+    const summarySheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    summarySheet["!cols"] = [
       { wch: 5 },
       { wch: 24 },
       { wch: 14 },
-      { wch: 18 },
       { wch: 16 },
       { wch: 14 },
       { wch: 11 },
@@ -1062,11 +1122,129 @@ function EmployeeSalary() {
       { wch: 10 },
     ];
 
-    // Title row merge
-    worksheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 13 } }];
+    summarySheet["!merges"] = merges;
+
+    // =====================================================
+    // SHEET 2 : DAILY ATTENDANCE (LOCATION > EMPLOYEE > 7 DAYS)
+    // =====================================================
+
+    const dailyHeader = [
+      "Date",
+      "Day",
+      "Status",
+      "Punch In",
+      "Punch Out",
+      "Working Hours",
+      "OT Hours",
+      "Advance (Rs.)",
+      "Remark",
+    ];
+
+    const dailyColCount = dailyHeader.length;
+
+    const dailyData = [
+      ["Employee Daily Attendance Report"],
+      [`Week: ${weekLabel}`],
+      [`Location: ${locationLabel}`],
+      [`Employee: ${employeeLabel}`],
+      [],
+    ];
+
+    const dailyMerges = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: dailyColCount - 1 } },
+    ];
+
+    locationGroups.forEach((group) => {
+      dailyMerges.push({
+        s: { r: dailyData.length, c: 0 },
+        e: { r: dailyData.length, c: dailyColCount - 1 },
+      });
+
+      dailyData.push([`LOCATION: ${group.name}`]);
+      dailyData.push([]);
+
+      group.employees.forEach((employee) => {
+        dailyMerges.push({
+          s: { r: dailyData.length, c: 0 },
+          e: { r: dailyData.length, c: dailyColCount - 1 },
+        });
+
+        dailyData.push([
+          `${employee.name} (${employee.id})  |  Daily Wage: Rs. ${employee.dailyWage}  |  Status: ${employee.paymentStatus}`,
+        ]);
+
+        dailyData.push(dailyHeader);
+
+        WEEK_DAYS.forEach((day, index) => {
+          const attendance = employee.attendance?.[day.key] || {
+            status: "No Data",
+            punchIn: "-",
+            punchOut: "-",
+            workingHours: 0,
+            otHours: 0,
+            advance: 0,
+            remark: "-",
+          };
+
+          dailyData.push([
+            weekDates[index].toLocaleDateString("en-GB", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            }),
+            day.label,
+            attendance.status,
+            attendance.punchIn,
+            attendance.punchOut,
+            attendance.workingHours,
+            attendance.otHours,
+            attendance.advance,
+            attendance.remark,
+          ]);
+        });
+
+        dailyData.push([
+          "Summary",
+          "",
+          `Working: ${employee.workingDays} | Half: ${employee.halfDays} | Leave: ${employee.leaveDays}`,
+          "",
+          "",
+          employee.workingHours,
+          employee.otHours,
+          employee.advance,
+          `Basic: ${employee.basicSalary} | OT: ${employee.otAmount} | Final Payable: ${employee.finalPayable}`,
+        ]);
+
+        dailyData.push([]);
+      });
+
+      dailyData.push([]);
+    });
+
+    const dailySheet = XLSX.utils.aoa_to_sheet(dailyData);
+
+    dailySheet["!cols"] = [
+      { wch: 14 },
+      { wch: 8 },
+      { wch: 36 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 16 },
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 50 },
+    ];
+
+    dailySheet["!merges"] = dailyMerges;
+
+    // =====================================================
+    // WORKBOOK
+    // =====================================================
 
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Weekly Salary");
+
+    XLSX.utils.book_append_sheet(workbook, summarySheet, "Weekly Salary");
+    XLSX.utils.book_append_sheet(workbook, dailySheet, "Daily Attendance");
 
     const fileName = `employee-salary_${getDateKey(weekStart)}_to_${getDateKey(weekEnd)}.xlsx`;
 
