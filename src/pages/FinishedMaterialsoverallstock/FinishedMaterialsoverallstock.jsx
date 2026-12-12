@@ -7,9 +7,11 @@ import {
   CheckCircle,
   AlertCircle,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -27,6 +29,18 @@ const EMPTY_FILTERS = {
   locationId: "",
 };
 
+// MCity product ah nu check pannum (companyName la "mcity" irundha)
+const isMcity = (stock) =>
+  (stock.productId?.companyName || "").toLowerCase().includes("mcity");
+
+const byProductName = (a, b) =>
+  (a.productId?.name || "").localeCompare(b.productId?.name || "");
+
+const byCompanyThenProduct = (a, b) =>
+  (a.productId?.companyName || "").localeCompare(
+    b.productId?.companyName || ""
+  ) || byProductName(a, b);
+
 function FinishedMaterialsoverallstock() {
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
@@ -42,7 +56,7 @@ function FinishedMaterialsoverallstock() {
 
   const [editValues, setEditValues] = useState({});
 
-  // NEW: table filters
+  // table filters
   const [filters, setFilters] = useState(EMPTY_FILTERS);
 
   const [loading, setLoading] = useState(false);
@@ -326,7 +340,7 @@ function FinishedMaterialsoverallstock() {
   );
 
   // ==================================================
-  // NEW: FILTERS
+  // FILTERS
   // ==================================================
 
   // Location options (stocks la irukkura locations)
@@ -396,31 +410,87 @@ function FinishedMaterialsoverallstock() {
   const hasActiveFilters = Object.values(filters).some(Boolean);
 
   // ==================================================
-  // NEW: PDF DOWNLOAD (filter pannina data mattum)
+  // REPORT DATA (PDF + XLSX rendu ku common)
+  // location -> category -> (MCity products, Other products)
+  // ==================================================
+
+  const buildReportGroups = () => {
+    const byLocation = new Map();
+
+    filteredStocks.forEach((stock) => {
+      const locKey = getId(stock.locationId) || "none";
+
+      if (!byLocation.has(locKey)) {
+        byLocation.set(locKey, {
+          name: stock.locationId?.name || "-",
+          categories: new Map(),
+        });
+      }
+
+      const loc = byLocation.get(locKey);
+      const catKey = getId(stock.categoryId) || "none";
+
+      if (!loc.categories.has(catKey)) {
+        loc.categories.set(catKey, {
+          name: stock.categoryId?.name || "-",
+          items: [],
+        });
+      }
+
+      loc.categories.get(catKey).items.push(stock);
+    });
+
+    return [...byLocation.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((loc) => ({
+        name: loc.name,
+        categories: [...loc.categories.values()]
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((cat) => ({
+            name: cat.name,
+            // base / top / reaper mathiri dynamic value keys
+            valueKeys: [
+              ...new Set(
+                cat.items.flatMap((s) => Object.keys(s.values || {}))
+              ),
+            ],
+            mcityItems: cat.items.filter(isMcity).sort(byProductName),
+            otherItems: cat.items
+              .filter((s) => !isMcity(s))
+              .sort(byCompanyThenProduct),
+          })),
+      }));
+  };
+
+  const getFilterNames = () => ({
+    categoryName:
+      categories.find((c) => c._id === filters.categoryId)?.name || "All",
+    productName:
+      productOptions.find((p) => p.id === filters.productId)?.name || "All",
+    locationName:
+      locationOptions.find((l) => l.id === filters.locationId)?.name || "All",
+  });
+
+  const getGeneratedOn = () =>
+    new Date().toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+
+  const getFileDate = () => new Date().toLocaleDateString("en-CA");
+
+  // ==================================================
+  // PDF DOWNLOAD (location wise -> category wise)
   // ==================================================
 
   const handleDownloadPdf = () => {
     if (filteredStocks.length === 0) {
-      return showToast(
-        "error",
-        "No Data",
-        "Download panna data illa."
-      );
+      return showToast("error", "No Data", "Download panna data illa.");
     }
 
-    // base / top / reaper mathiri dynamic value keys
-    const valueKeys = [
-      ...new Set(
-        filteredStocks.flatMap((stock) => Object.keys(stock.values || {}))
-      ),
-    ];
-
-    const categoryName =
-      categories.find((c) => c._id === filters.categoryId)?.name || "All";
-    const productName =
-      productOptions.find((p) => p.id === filters.productId)?.name || "All";
-    const locationName =
-      locationOptions.find((l) => l.id === filters.locationId)?.name || "All";
+    const { categoryName, productName, locationName } = getFilterNames();
+    const groups = buildReportGroups();
 
     const doc = new jsPDF({
       orientation: "landscape",
@@ -428,56 +498,243 @@ function FinishedMaterialsoverallstock() {
       format: "a4",
     });
 
-    const generatedOn = new Date().toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+    const pageHeight = doc.internal.pageSize.getHeight();
 
     doc.setFontSize(16);
+    doc.setFont(undefined, "bold");
     doc.text("Finished Materials Overall Stock", 40, 40);
 
     doc.setFontSize(10);
+    doc.setFont(undefined, "normal");
     doc.text(
       `Category: ${categoryName}   |   Product: ${productName}   |   Location: ${locationName}`,
       40,
       60
     );
     doc.text(
-      `Generated: ${generatedOn}   |   Records: ${filteredStocks.length}`,
+      `Generated: ${getGeneratedOn()}   |   Records: ${filteredStocks.length}`,
       40,
       76
     );
 
-    autoTable(doc, {
-      startY: 90,
-      head: [
-        [
-          "S.No",
-          "Category",
-          "Company Name",
-          "Product",
-          "Location",
-          ...valueKeys.map((key) => key.toUpperCase()),
-        ],
-      ],
-      body: filteredStocks.map((stock, index) => [
-        index + 1,
-        stock.categoryId?.name || "-",
-        stock.productId?.companyName || "-",
-        stock.productId?.name || "-",
-        stock.locationId?.name || "-",
-        ...valueKeys.map((key) => stock.values?.[key] ?? 0),
-      ]),
-      styles: { fontSize: 9 },
-      headStyles: { fillColor: [30, 64, 175] },
+    let cursorY = 100;
+
+    const ensureSpace = (needed) => {
+      if (cursorY + needed > pageHeight - 40) {
+        doc.addPage();
+        cursorY = 40;
+      }
+    };
+
+    groups.forEach((loc, locIndex) => {
+      // ovvoru location um puthu page la (first one page 1 la)
+      if (locIndex > 0) {
+        doc.addPage();
+        cursorY = 40;
+      }
+
+      ensureSpace(40);
+      doc.setFontSize(14);
+      doc.setFont(undefined, "bold");
+      doc.text(`Location: ${loc.name}`, 40, cursorY);
+      cursorY += 16;
+
+      loc.categories.forEach((cat) => {
+        const { valueKeys, mcityItems, otherItems } = cat;
+        const columnCount = 4 + valueKeys.length;
+
+        const sectionRow = (label) => [
+          {
+            content: label,
+            colSpan: columnCount,
+            styles: {
+              fillColor: [219, 234, 254],
+              textColor: [30, 64, 175],
+              fontStyle: "bold",
+            },
+          },
+        ];
+
+        let serial = 0;
+
+        const toRow = (stock) => [
+          ++serial,
+          stock.productId?.companyName || "-",
+          stock.productId?.name || "-",
+          stock.locationId?.name || "-",
+          ...valueKeys.map((key) => stock.values?.[key] ?? 0),
+        ];
+
+        const body = [];
+
+        if (mcityItems.length > 0) {
+          body.push(sectionRow("MCity Products"));
+          mcityItems.forEach((s) => body.push(toRow(s)));
+        }
+
+        if (otherItems.length > 0) {
+          body.push(sectionRow("Other Products"));
+          otherItems.forEach((s) => body.push(toRow(s)));
+        }
+
+        ensureSpace(80);
+
+        doc.setFontSize(11);
+        doc.setFont(undefined, "bold");
+        doc.text(`Category: ${cat.name}`, 40, cursorY + 12);
+
+        autoTable(doc, {
+          startY: cursorY + 20,
+          head: [
+            [
+              "S.No",
+              "Company Name",
+              "Product",
+              "Location",
+              ...valueKeys.map((key) => key.toUpperCase()),
+            ],
+          ],
+          body,
+          styles: { fontSize: 9 },
+          headStyles: { fillColor: [30, 64, 175] },
+          margin: { left: 40, right: 40 },
+        });
+
+        cursorY = doc.lastAutoTable.finalY + 24;
+      });
     });
 
-    doc.save(
-      `finished-materials-overall-stock-${new Date().toLocaleDateString(
-        "en-CA"
-      )}.pdf`
-    );
+    doc.save(`finished-materials-overall-stock-${getFileDate()}.pdf`);
+  };
+
+  // ==================================================
+  // XLSX DOWNLOAD (location = oru sheet, category wise tables)
+  // ==================================================
+
+  const handleDownloadXlsx = () => {
+    if (filteredStocks.length === 0) {
+      return showToast("error", "No Data", "Download panna data illa.");
+    }
+
+    try {
+      const { categoryName, productName, locationName } = getFilterNames();
+      const groups = buildReportGroups();
+
+      const workbook = XLSX.utils.book_new();
+      const usedSheetNames = new Set();
+
+      // Excel sheet name: max 31 chars, \ / ? * [ ] : not allowed, unique
+      const makeSheetName = (name) => {
+        const base =
+          String(name || "Location")
+            .replace(/[\/?*[\]:]/g, " ")
+            .trim()
+            .slice(0, 31) || "Location";
+
+        let finalName = base;
+        let counter = 2;
+
+        while (usedSheetNames.has(finalName.toLowerCase())) {
+          const suffix = ` (${counter++})`;
+          finalName = base.slice(0, 31 - suffix.length) + suffix;
+        }
+
+        usedSheetNames.add(finalName.toLowerCase());
+        return finalName;
+      };
+
+      groups.forEach((loc) => {
+        // Ella categories kum common value columns (columns aligned ah irukka)
+        const valueKeys = [
+          ...new Set(loc.categories.flatMap((cat) => cat.valueKeys)),
+        ];
+
+        const colCount = 4 + valueKeys.length;
+
+        const rows = [];
+        const merges = [];
+
+        // full-width merged row (title / heading / section label)
+        const pushMerged = (text) => {
+          rows.push([text]);
+          merges.push({
+            s: { r: rows.length - 1, c: 0 },
+            e: { r: rows.length - 1, c: colCount - 1 },
+          });
+        };
+
+        pushMerged("Finished Materials Overall Stock");
+        pushMerged(
+          `Category: ${categoryName}   |   Product: ${productName}   |   Location: ${locationName}`
+        );
+        pushMerged(
+          `Generated: ${getGeneratedOn()}   |   Records: ${filteredStocks.length}`
+        );
+        rows.push([]);
+
+        pushMerged(`Location: ${loc.name}`);
+        rows.push([]);
+
+        loc.categories.forEach((cat) => {
+          pushMerged(`Category: ${cat.name}`);
+
+          rows.push([
+            "S.No",
+            "Company Name",
+            "Product",
+            "Location",
+            ...valueKeys.map((key) => key.toUpperCase()),
+          ]);
+
+          let serial = 0;
+
+          const addSection = (label, items) => {
+            if (items.length === 0) return;
+
+            pushMerged(label);
+
+            items.forEach((stock) => {
+              rows.push([
+                ++serial,
+                stock.productId?.companyName || "-",
+                stock.productId?.name || "-",
+                stock.locationId?.name || "-",
+                ...valueKeys.map((key) =>
+                  cat.valueKeys.includes(key) ? stock.values?.[key] ?? 0 : ""
+                ),
+              ]);
+            });
+          };
+
+          addSection("MCity Products", cat.mcityItems);
+          addSection("Other Products", cat.otherItems);
+
+          // categories nadula oru blank row
+          rows.push([]);
+        });
+
+        const sheet = XLSX.utils.aoa_to_sheet(rows);
+
+        sheet["!merges"] = merges;
+        sheet["!cols"] = [
+          { wch: 8 },
+          { wch: 26 },
+          { wch: 32 },
+          { wch: 22 },
+          ...valueKeys.map(() => ({ wch: 14 })),
+        ];
+
+        XLSX.utils.book_append_sheet(workbook, sheet, makeSheetName(loc.name));
+      });
+
+      XLSX.writeFile(
+        workbook,
+        `finished-materials-overall-stock-${getFileDate()}.xlsx`
+      );
+    } catch (error) {
+      console.error(error);
+      showToast("error", "Download Failed", "Failed to generate Excel file.");
+    }
   };
 
   // --------------------------------------------------
@@ -647,7 +904,7 @@ function FinishedMaterialsoverallstock() {
             </div>
           )}
 
-          {/* ================= FILTERS (NEW) ================= */}
+          {/* ================= FILTERS ================= */}
           <div className="filter-card">
             <div className="filter-group">
               <label htmlFor="filter-category">Category</label>
@@ -729,6 +986,16 @@ function FinishedMaterialsoverallstock() {
               >
                 <Download size={16} />
                 Download PDF
+              </button>
+
+              <button
+                type="button"
+                className="download-btn"
+                onClick={handleDownloadXlsx}
+                disabled={filteredStocks.length === 0}
+              >
+                <FileSpreadsheet size={16} />
+                Download Excel
               </button>
             </div>
           </div>
