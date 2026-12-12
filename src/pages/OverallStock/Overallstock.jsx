@@ -196,6 +196,17 @@ function OverallStock() {
 
   const showCreateButton = !historyLoading && !historyExistsForDate;
 
+  // "2026-12-12" -> "12 Dec 2026"
+  const displayDate = useMemo(() => {
+    const [y, m, d] = selectedDate.split("-").map(Number);
+
+    return new Date(y, m - 1, d).toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  }, [selectedDate]);
+
   const locationName =
     locations.find((item) => String(item._id) === String(location))?.name ||
     "-";
@@ -230,7 +241,21 @@ function OverallStock() {
           />
 
           {showCreateButton && (
-            <div className="daily-history-bar">
+            <div
+              className="daily-history-bar"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                gap: "16px",
+                flexWrap: "wrap",
+              }}
+            >
+              <p className="no-history-note" style={{ margin: 0 }}>
+                {displayDate} ku Daily History illa. "Create Daily History"
+                click pannunga.
+              </p>
+
               <button
                 type="button"
                 className="create-daily-history-btn"

@@ -221,13 +221,7 @@ function TodayActivitySection({
         </div>
       </div>
 
-      {/* Selected date ku history illati message */}
-      {!historyLoading && !todayHistory && (
-        <p className="no-history-note">
-          {displayDate} ku Daily History illa. "Create Daily History" click
-          pannunga.
-        </p>
-      )}
+    
 
       <div className="activity-grid">
         {/* ATTENDANCE */}
