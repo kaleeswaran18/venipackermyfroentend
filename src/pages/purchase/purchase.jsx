@@ -1013,11 +1013,28 @@ function NewPurchase() {
     api
       .get("/suppliers")
       .then(({ data: result }) => {
-        const list = Array.isArray(result) ? result : result.data || result.suppliers;
-        if (!Array.isArray(list)) throw new Error("Unexpected supplier list response");
+        const list = [
+          result,
+          result?.data,
+          result?.suppliers,
+          result?.data?.suppliers,
+          result?.data?.data,
+        ].find(Array.isArray);
+        if (!list) {
+          console.error("Supplier list response:", result);
+          throw new Error("Unexpected response format");
+        }
         setSuppliers(list);
       })
-      .catch(() => setSupplierError("Unable to load suppliers."));
+      .catch((error) => {
+        console.error("Supplier list error:", error);
+        const url = `${error.config?.baseURL || ""}${error.config?.url || ""}`;
+        setSupplierError(
+          `Unable to load suppliers. ${error.response?.status || ""} ${
+            error.response?.data?.message || error.message
+          } ${url}`
+        );
+      });
   }, []);
 
   // Also selects the saved supplier in edit mode (matched by name).
