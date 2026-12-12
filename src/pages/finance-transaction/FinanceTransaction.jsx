@@ -32,6 +32,23 @@ import Header from "../../components/layout/Header";
 
 import "./FinanceTransaction.css";
 
+// Title on top, filters below; filters move to the next line when space is short.
+const TABLE_HEADER_STYLE = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "stretch",
+  gap: 14,
+};
+
+const FILTER_ROW_STYLE = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "flex-start",
+  gap: 10,
+  width: "100%",
+};
+
 const DATE_LABEL_STYLE = { display: "flex", alignItems: "center", gap: 6 };
 
 const DATE_INPUT_STYLE = {
@@ -1199,7 +1216,7 @@ function FinanceTransaction() {
 
           <section className="finance-transaction-table-card">
 
-            <div className="finance-transaction-table-header">
+            <div className="finance-transaction-table-header" style={TABLE_HEADER_STYLE}>
 
               <div>
                 <h2>Transaction List</h2>
@@ -1209,7 +1226,7 @@ function FinanceTransaction() {
                 </p>
               </div>
 
-              <div className="finance-transaction-filters">
+              <div className="finance-transaction-filters" style={FILTER_ROW_STYLE}>
 
                 <select
                   value={selectedMonth}
