@@ -457,6 +457,22 @@ function FinishedMaterials() {
     });
   };
 
+  // Sort finished materials by the number in the category name, ascending.
+  // Example: KAMAZ(1), FEBI(4), PAYMASTER(5).
+  const sortedFinishedMaterials = [...finishedMaterials].sort((a, b) => {
+    const getCategoryNumber = (item) => {
+      const match = getCategoryName(item).match(/\\((\\d+)\\)\\s*$/);
+      return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+    };
+
+    const numberDifference =
+      getCategoryNumber(a) - getCategoryNumber(b);
+
+    if (numberDifference !== 0) return numberDifference;
+
+    return getCategoryName(a).localeCompare(getCategoryName(b));
+  });
+
   return (
     <div className="finished-materials-layout">
       {/* ======================================
@@ -681,7 +697,7 @@ function FinishedMaterials() {
                     </tr>
                   ) : finishedMaterials.length >
                     0 ? (
-                    finishedMaterials.map(
+                    sortedFinishedMaterials.map(
                       (item, index) => (
                         <tr key={item._id}>
                           <td>{index + 1}</td>
