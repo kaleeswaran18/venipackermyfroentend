@@ -15,14 +15,40 @@ import {
   MapPin,
   Tag,
   FileText,
+  FileSpreadsheet,
+  Download,
 } from "lucide-react";
 
 import api from "../../api/axios";
+import {
+  downloadExcel,
+  downloadPdf,
+  showDate,
+  toDateKey,
+} from "./financeExport";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 
 import "./FinanceTransaction.css";
+
+const DATE_LABEL_STYLE = { display: "flex", alignItems: "center", gap: 6 };
+
+const DATE_INPUT_STYLE = {
+  padding: "10px 12px",
+  border: "1px solid #cbd5e1",
+  borderRadius: 8,
+  font: "inherit",
+};
+
+const FILTER_BUTTON_STYLE = {
+  ...DATE_INPUT_STYLE,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  background: "#fff",
+  cursor: "pointer",
+};
 
 function FinanceTransaction() {
   // =========================================================
@@ -67,6 +93,10 @@ function FinanceTransaction() {
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
   const [selectedLocation, setSelectedLocation] = useState("all");
+
+  // Optional date filter inside the selected month.
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   const [typeFilter, setTypeFilter] = useState("all");
   const [modeFilter, setModeFilter] = useState("all");
@@ -665,6 +695,24 @@ function FinanceTransaction() {
   );
 
   // =========================================================
+  // DATE LIMITS (only days of the selected month)
+  // =========================================================
+
+  const monthPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, "0")}`;
+  const lastDay = new Date(selectedYear, selectedMonth + 1, 0).getDate();
+  const monthStart = `${monthPrefix}-01`;
+  const monthEnd = `${monthPrefix}-${lastDay}`;
+
+  // Only one date selected => that single day. No date => whole month.
+  const rangeStart = fromDate || toDate;
+  const rangeEnd = toDate || fromDate;
+
+  const clearDates = () => {
+    setFromDate("");
+    setToDate("");
+  };
+
+  // =========================================================
   // FILTER BY SELECTED MONTH AND YEAR
   // =========================================================
 
@@ -674,10 +722,14 @@ function FinanceTransaction() {
     const transactionDate = new Date(transaction.transactionDate);
     if (Number.isNaN(transactionDate.getTime())) return false;
 
-    return (
+    const inMonth =
       transactionDate.getMonth() === Number(selectedMonth) &&
-      transactionDate.getFullYear() === Number(selectedYear)
-    );
+      transactionDate.getFullYear() === Number(selectedYear);
+
+    if (!inMonth || !rangeStart) return inMonth;
+
+    const day = toDateKey(transactionDate);
+    return day >= rangeStart && day <= rangeEnd;
   });
 
   // =========================================================
@@ -724,6 +776,44 @@ function FinanceTransaction() {
     .reduce((total, item) => total + Number(item.amount || 0), 0);
 
   const balance = totalIncome - totalExpense;
+
+  // =========================================================
+  // EXPORT (same filters as the table)
+  // =========================================================
+
+  const handleExport = async (download) => {
+    const list = filteredTransactions.filter((item) => !item.isDeleted);
+
+    if (!list.length) {
+      showToast("error", "No Data", "No transactions to download.");
+      return;
+    }
+
+    const period = rangeStart
+      ? rangeStart === rangeEnd
+        ? showDate(rangeStart)
+        : `${showDate(rangeStart)} to ${showDate(rangeEnd)}`
+      : `${monthOptions[selectedMonth]} ${selectedYear}`;
+
+    try {
+      await download({
+        transactions: list,
+        getCategoryName,
+        getLocationName,
+        period,
+        fileName: `Finance_${
+          rangeStart
+            ? rangeStart === rangeEnd
+              ? rangeStart
+              : `${rangeStart}_to_${rangeEnd}`
+            : monthPrefix
+        }`,
+      });
+    } catch (error) {
+      console.error("Export error:", error);
+      showToast("error", "Download Failed", "Unable to create the file.");
+    }
+  };
 
   // =========================================================
   // RETURN
@@ -1123,9 +1213,10 @@ function FinanceTransaction() {
 
                 <select
                   value={selectedMonth}
-                  onChange={(event) =>
-                    setSelectedMonth(Number(event.target.value))
-                  }
+                  onChange={(event) => {
+                    setSelectedMonth(Number(event.target.value));
+                    clearDates();
+                  }}
                   aria-label="Filter by month"
                 >
                   {monthOptions.map((month, index) => (
@@ -1141,9 +1232,10 @@ function FinanceTransaction() {
 
                 <select
                   value={selectedYear}
-                  onChange={(event) =>
-                    setSelectedYear(Number(event.target.value))
-                  }
+                  onChange={(event) => {
+                    setSelectedYear(Number(event.target.value));
+                    clearDates();
+                  }}
                   aria-label="Filter by year"
                 >
                   {yearOptions.map((year) => (
@@ -1153,6 +1245,40 @@ function FinanceTransaction() {
                     </option>
                   ))}
                 </select>
+
+                <label style={DATE_LABEL_STYLE}>
+                  From
+                  <input
+                    type="date"
+                    value={fromDate}
+                    min={monthStart}
+                    max={monthEnd}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setFromDate(value);
+                      if (toDate && value > toDate) setToDate("");
+                    }}
+                    style={DATE_INPUT_STYLE}
+                  />
+                </label>
+
+                <label style={DATE_LABEL_STYLE}>
+                  To
+                  <input
+                    type="date"
+                    value={toDate}
+                    min={fromDate || monthStart}
+                    max={monthEnd}
+                    onChange={(event) => setToDate(event.target.value)}
+                    style={DATE_INPUT_STYLE}
+                  />
+                </label>
+
+                {(fromDate || toDate) && (
+                  <button type="button" onClick={clearDates} style={FILTER_BUTTON_STYLE}>
+                    <X size={15} /> Clear Date
+                  </button>
+                )}
 
                 <select
                   value={selectedLocation}
@@ -1190,6 +1316,24 @@ function FinanceTransaction() {
                   <option value="manual">Manual</option>
                   <option value="automatic">Automatic</option>
                 </select>
+
+                <button
+                  type="button"
+                  style={FILTER_BUTTON_STYLE}
+                  onClick={() => handleExport(downloadPdf)}
+                  disabled={loading}
+                >
+                  <Download size={15} /> PDF
+                </button>
+
+                <button
+                  type="button"
+                  style={FILTER_BUTTON_STYLE}
+                  onClick={() => handleExport(downloadExcel)}
+                  disabled={loading}
+                >
+                  <FileSpreadsheet size={15} /> Excel
+                </button>
 
               </div>
 
