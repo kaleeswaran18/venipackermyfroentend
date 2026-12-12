@@ -457,20 +457,29 @@ function FinishedMaterials() {
     });
   };
 
-  // Sort finished materials by the number in the category name, ascending.
-  // Example: KAMAZ(1), FEBI(4), PAYMASTER(5).
+  // Sort by the numeric value inside parentheses in the CATEGORY name.
+  // Examples: KAMAZ(1), JB/KB(2), FEBI(4), PAYMASTER(5).
+  // Categories without a number in parentheses are placed at the end.
+  const getCategoryNumber = (categoryName) => {
+    const match = String(categoryName || "").match(/\\((\\d+)\\)/);
+    return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+  };
+
   const sortedFinishedMaterials = [...finishedMaterials].sort((a, b) => {
-    const getCategoryNumber = (item) => {
-      const match = getCategoryName(item).match(/\\((\\d+)\\)\\s*$/);
-      return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
-    };
+    const categoryA = getCategoryName(a);
+    const categoryB = getCategoryName(b);
 
     const numberDifference =
-      getCategoryNumber(a) - getCategoryNumber(b);
+      getCategoryNumber(categoryA) - getCategoryNumber(categoryB);
 
     if (numberDifference !== 0) return numberDifference;
 
-    return getCategoryName(a).localeCompare(getCategoryName(b));
+    // Same number (or both have no number): use category name,
+    // then material name, to keep the order predictable.
+    const categoryCompare = categoryA.localeCompare(categoryB);
+    if (categoryCompare !== 0) return categoryCompare;
+
+    return (a.name || "").localeCompare(b.name || "");
   });
 
   return (
