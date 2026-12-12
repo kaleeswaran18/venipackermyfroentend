@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
@@ -9,7 +8,12 @@ import {
   AlertCircle,
   Briefcase,
   Users,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 
 import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
@@ -464,6 +468,208 @@ function DailyLogs() {
   };
 
   // =====================================
+  // DOWNLOAD HELPERS (PDF / EXCEL)
+  // Exports the records currently shown in the
+  // table for the active tab (with its filters)
+  // =====================================
+
+  const getSelectedLocationName = () =>
+    locations.find(
+      (item) => String(item._id) === String(selectedLocation)
+    )?.name || "All Locations";
+
+  // Header lines shown on top of the PDF / Excel
+  const getExportInfoLines = () => {
+    if (activeTab === "work") {
+      return [
+        `Starting Date: ${startDate || "All Dates"}`,
+        `Ending Date: ${endDate || "All Dates"}`,
+        `Person: ${selectedPerson || "All Persons"}`,
+        `Total Records: ${filteredLogs.length}`,
+      ];
+    }
+
+    return [
+      `Date: ${
+        selectedDate ? formatDate(selectedDate) : "All Dates"
+      }`,
+      `Location: ${getSelectedLocationName()}`,
+      `Total Records: ${filteredLogs.length}`,
+    ];
+  };
+
+  const getExportHeader = () =>
+    activeTab === "work"
+      ? [
+          "S.No",
+          "Date",
+          "Person Name",
+          "Location",
+          "Assigned Work",
+          "Remarks",
+        ]
+      : [
+          "S.No",
+          "Date",
+          "Visitor Name",
+          "Location",
+          "Purpose",
+          "Visit Details",
+          "Arrival Time",
+        ];
+
+  const getExportRows = () =>
+    filteredLogs.map((log, index) =>
+      activeTab === "work"
+        ? [
+            index + 1,
+            formatDate(log.date),
+            log.personName || "-",
+            log.location?.name || "-",
+            log.assignedWork || "-",
+            log.remarks || "-",
+          ]
+        : [
+            index + 1,
+            formatDate(log.date),
+            log.visitorName || "-",
+            log.location?.name || "-",
+            log.purpose || "-",
+            log.visitDetails || "-",
+            log.arrivalTime || "-",
+          ]
+    );
+
+  const getExportTitle = () =>
+    activeTab === "work"
+      ? "Daily Work Log Report"
+      : "Daily Visitor Log Report";
+
+  const getExportFileName = (extension) => {
+    const stamp = new Date().toISOString().split("T")[0];
+
+    return `${
+      activeTab === "work" ? "work-log" : "visitor-log"
+    }_${stamp}.${extension}`;
+  };
+
+  // =====================================
+  // DOWNLOAD PDF
+  // =====================================
+
+  const handleDownloadPDF = () => {
+    if (filteredLogs.length === 0) {
+      showToast(
+        "error",
+        "No Records",
+        "There are no records to export."
+      );
+      return;
+    }
+
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "pt",
+      format: "a4",
+    });
+
+    // Title
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text(getExportTitle(), 40, 40);
+
+    // Filter details
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+
+    const infoLines = getExportInfoLines();
+
+    infoLines.forEach((line, index) => {
+      doc.text(line, 40, 60 + index * 15);
+    });
+
+    autoTable(doc, {
+      startY: 60 + infoLines.length * 15 + 10,
+      head: [getExportHeader()],
+      body: getExportRows(),
+      theme: "grid",
+      styles: { fontSize: 9, cellPadding: 5 },
+      headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.text(
+          `Page ${data.pageNumber}`,
+          doc.internal.pageSize.getWidth() - 70,
+          doc.internal.pageSize.getHeight() - 20
+        );
+      },
+    });
+
+    doc.save(getExportFileName("pdf"));
+  };
+
+  // =====================================
+  // DOWNLOAD EXCEL
+  // =====================================
+
+  const handleDownloadExcel = () => {
+    if (filteredLogs.length === 0) {
+      showToast(
+        "error",
+        "No Records",
+        "There are no records to export."
+      );
+      return;
+    }
+
+    const header = getExportHeader();
+
+    const sheetData = [
+      [getExportTitle()],
+      ...getExportInfoLines().map((line) => [line]),
+      [],
+      header,
+      ...getExportRows(),
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    worksheet["!cols"] =
+      activeTab === "work"
+        ? [
+            { wch: 7 },
+            { wch: 14 },
+            { wch: 24 },
+            { wch: 18 },
+            { wch: 36 },
+            { wch: 36 },
+          ]
+        : [
+            { wch: 7 },
+            { wch: 14 },
+            { wch: 24 },
+            { wch: 18 },
+            { wch: 28 },
+            { wch: 36 },
+            { wch: 14 },
+          ];
+
+    worksheet["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      activeTab === "work" ? "Work Log" : "Visitor Log"
+    );
+
+    XLSX.writeFile(workbook, getExportFileName("xlsx"));
+  };
+
+  // =====================================
   // RENDER
   // =====================================
 
@@ -720,18 +926,54 @@ function DailyLogs() {
               </p>
             </div>
 
-            <button
-              type="button"
-              className="daily-logs-add-btn"
-              onClick={handleAdd}
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+              }}
             >
-              <Plus size={18} />
+              <button
+                type="button"
+                className="daily-logs-add-btn"
+                onClick={handleDownloadPDF}
+                disabled={
+                  loading || filteredLogs.length === 0
+                }
+                title="Download PDF"
+              >
+                <Download size={18} />
 
-              Add{" "}
-              {activeTab === "work"
-                ? "Work Log"
-                : "Visitor Log"}
-            </button>
+                Download PDF
+              </button>
+
+              <button
+                type="button"
+                className="daily-logs-add-btn"
+                onClick={handleDownloadExcel}
+                disabled={
+                  loading || filteredLogs.length === 0
+                }
+                title="Download Excel"
+              >
+                <FileSpreadsheet size={18} />
+
+                Download Excel
+              </button>
+
+              <button
+                type="button"
+                className="daily-logs-add-btn"
+                onClick={handleAdd}
+              >
+                <Plus size={18} />
+
+                Add{" "}
+                {activeTab === "work"
+                  ? "Work Log"
+                  : "Visitor Log"}
+              </button>
+            </div>
           </div>
 
           {/* TABS */}
