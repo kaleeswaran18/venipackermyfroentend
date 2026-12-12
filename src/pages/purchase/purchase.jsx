@@ -1076,6 +1076,16 @@ function NewPurchase() {
     }
   };
 
+  /* ---------- REFRESH PAGE AFTER SAVE ---------- */
+
+  useEffect(() => {
+    if (!toast.show || toast.type !== "success") return;
+
+    // Small delay so the success message can be seen.
+    const timer = setTimeout(() => window.location.reload(), 1500);
+    return () => clearTimeout(timer);
+  }, [toast.show, toast.type]);
+
   /* ---------- PIECE TOTALS ---------- */
 
   // Synchronize calculated piece totals with the purchase form payload.
