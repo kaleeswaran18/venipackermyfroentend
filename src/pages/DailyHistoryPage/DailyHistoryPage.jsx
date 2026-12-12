@@ -608,11 +608,19 @@ function DailyHistoryPage() {
 
   const pdfDates = multiSelect ? pickedDates : selectedDate ? [selectedDate] : [];
 
-  const buildPdfDay = (dateKey) => {
+  // forcedLocationId is used only by the Excel export (location wise).
+  // When it is not passed, the PDF behaves exactly as before.
+  const buildPdfDay = (dateKey, forcedLocationId) => {
+    const activeLocationId = forcedLocationId || selectedLocationId;
+    const matchesLocation = (value) =>
+      !forcedLocationId || getId(value) === forcedLocationId;
+
     const history = dailyHistories.find(
       (item) => formatDateKey(item.date) === dateKey
     );
-    const updates = history?.updates || [];
+    const updates = (history?.updates || []).filter((update) =>
+      matchesLocation(update.locationId)
+    );
     const locationOf = (id) =>
       locations.find((item) => item._id === id)?.name || "-";
 
@@ -620,7 +628,7 @@ function DailyHistoryPage() {
       dateKey,
       title: formatFullDate(history?.date || dateKey),
 
-      attendance: getAttendanceRecords(attendanceWeeks, dateKey, selectedLocationId).map(
+      attendance: getAttendanceRecords(attendanceWeeks, dateKey, activeLocationId).map(
         (record) => [
           record.employeeName,
           record.status,
@@ -655,7 +663,7 @@ function DailyHistoryPage() {
           getUserName(record.updatedBy),
         ]),
 
-      deliveries: getDeliveryRecords(customerDeliveries, dateKey, selectedLocationId).map(
+      deliveries: getDeliveryRecords(customerDeliveries, dateKey, activeLocationId).map(
         (delivery) => [
           delivery.deliveryNo,
           [delivery.customerName, delivery.companyId?.companyName].filter(Boolean).join("\n"),
@@ -668,6 +676,7 @@ function DailyHistoryPage() {
       ),
 
       history: [...(history?.updatesHistory || [])]
+        .filter((entry) => matchesLocation(entry.locationId))
         .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
         .map((entry) => {
           const data = entry.newData || entry.oldData || {};
@@ -695,7 +704,7 @@ function DailyHistoryPage() {
 
     try {
       downloadDailyHistoryPdf({
-        days: [...pdfDates].sort().map(buildPdfDay),
+        days: [...pdfDates].sort().map((dateKey) => buildPdfDay(dateKey)),
         locationName:
           selectedLocationId === "all"
             ? "All Locations"
@@ -708,75 +717,30 @@ function DailyHistoryPage() {
   };
 
   // =========================================
-  // DOWNLOAD EXCEL (DATE WISE)
-  // Uses the same data as the PDF (buildPdfDay).
-  // Sheet 1 = Summary of all selected dates
-  // Next sheets = one sheet per date with all sections
+  // DOWNLOAD EXCEL (DATE WISE + LOCATION WISE)
+  // Summary sheet: one block per location
+  // Date sheets: one sheet per date, one block per location
+  // (V1 details first, then V2, then V3 ...)
   // =========================================
 
   const handleDownloadExcel = () => {
     if (pdfDates.length === 0) return;
 
     try {
+      const sortedDates = [...pdfDates].sort();
+
       const locationName =
         selectedLocationId === "all"
           ? "All Locations"
           : locations.find((item) => item._id === selectedLocationId)?.name || "-";
 
-      const days = [...pdfDates].sort().map(buildPdfDay);
-
-      // multi-line text -> single line for Excel cells
-      const cleanCell = (value) =>
-        typeof value === "string"
-          ? value.replace(/\n+/g, " | ")
-          : value === undefined || value === null || value === ""
-            ? "-"
-            : value;
-
-      const cleanRows = (rows) =>
-        rows.map((row) => row.map((cell) => cleanCell(cell)));
-
-      // ---------- SUMMARY SHEET ----------
-
-      const summaryData = [
-        ["Daily History Report"],
-        [`Location: ${locationName}`],
-        [`Total Dates: ${days.length}`],
-        [],
-        [
-          "Date",
-          "Attendance",
-          "Production",
-          "Consumption",
-          "Customer Delivery",
-          "Update History",
-        ],
-        ...days.map((day) => [
-          day.title,
-          day.attendance.length,
-          day.production.length,
-          day.consumption.length,
-          day.deliveries.length,
-          day.history.length,
-        ]),
+      const sectionKeys = [
+        "attendance",
+        "production",
+        "consumption",
+        "deliveries",
+        "history",
       ];
-
-      const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
-
-      summarySheet["!cols"] = [
-        { wch: 34 },
-        { wch: 14 },
-        { wch: 14 },
-        { wch: 14 },
-        { wch: 18 },
-        { wch: 16 },
-      ];
-      summarySheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];
-
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, summarySheet, "Summary");
-
-      // ---------- ONE SHEET PER DATE ----------
 
       const sections = [
         {
@@ -846,26 +810,130 @@ function DailyHistoryPage() {
         },
       ];
 
-      days.forEach((day) => {
-        const sheetData = [
-          [day.title],
-          [`Location: ${locationName}`],
-        ];
+      // multi-line text -> single line for Excel cells
+      const cleanCell = (value) =>
+        typeof value === "string"
+          ? value.replace(/\n+/g, " | ")
+          : value === undefined || value === null || value === ""
+            ? "-"
+            : value;
 
-        sections.forEach((section) => {
-          const rows = day[section.key] || [];
+      const cleanRows = (rows) =>
+        rows.map((row) => row.map((cell) => cleanCell(cell)));
+
+      // ---------- LOCATION BLOCKS ----------
+      // For every location -> data of every selected date
+
+      const targetLocations =
+        selectedLocationId === "all"
+          ? locations
+          : locations.filter((item) => item._id === selectedLocationId);
+
+      const locationBlocks = targetLocations
+        .map((location) => ({
+          location,
+          days: sortedDates.map((dateKey) => buildPdfDay(dateKey, location._id)),
+        }))
+        .filter(
+          (block) =>
+            selectedLocationId !== "all" ||
+            block.days.some((day) =>
+              sectionKeys.some((key) => day[key].length > 0)
+            )
+        );
+
+      // ---------- SUMMARY SHEET (location wise) ----------
+
+      const summaryData = [
+        ["Daily History Report"],
+        [`Location: ${locationName}`],
+        [`Total Dates: ${sortedDates.length}`],
+      ];
+
+      if (locationBlocks.length === 0) {
+        summaryData.push([], ["No records found"]);
+      }
+
+      locationBlocks.forEach((block) => {
+        summaryData.push([]);
+        summaryData.push([`LOCATION: ${block.location.name}`]);
+        summaryData.push([
+          "Date",
+          "Attendance",
+          "Production",
+          "Consumption",
+          "Customer Delivery",
+          "Update History",
+        ]);
+
+        const totals = [0, 0, 0, 0, 0];
+
+        block.days.forEach((day) => {
+          const counts = sectionKeys.map((key) => day[key].length);
+
+          counts.forEach((count, index) => {
+            totals[index] += count;
+          });
+
+          summaryData.push([day.title, ...counts]);
+        });
+
+        summaryData.push(["Total", ...totals]);
+      });
+
+      const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
+
+      summarySheet["!cols"] = [
+        { wch: 34 },
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 18 },
+        { wch: 16 },
+      ];
+      summarySheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, summarySheet, "Summary");
+
+      // ---------- ONE SHEET PER DATE (location wise blocks) ----------
+
+      sortedDates.forEach((dateKey, dayIndex) => {
+        const dayTitle =
+          locationBlocks[0]?.days[dayIndex]?.title || formatFullDate(dateKey);
+
+        const sheetData = [[dayTitle], [`Location: ${locationName}`]];
+
+        let hasAnyData = false;
+
+        locationBlocks.forEach((block) => {
+          const day = block.days[dayIndex];
+
+          const dayHasData = sectionKeys.some((key) => day[key].length > 0);
+
+          // skip locations that have nothing on this date
+          if (!dayHasData) return;
+
+          hasAnyData = true;
 
           sheetData.push([]);
-          sheetData.push([`${section.title} (${rows.length})`]);
+          sheetData.push([`LOCATION: ${block.location.name}`]);
 
-          if (rows.length === 0) {
-            sheetData.push([`No ${section.title.toLowerCase()} records`]);
-            return;
-          }
+          sections.forEach((section) => {
+            const rows = day[section.key] || [];
 
-          sheetData.push(section.headers);
-          sheetData.push(...cleanRows(rows));
+            if (rows.length === 0) return;
+
+            sheetData.push([]);
+            sheetData.push([`${section.title} (${rows.length})`]);
+            sheetData.push(section.headers);
+            sheetData.push(...cleanRows(rows));
+          });
         });
+
+        if (!hasAnyData) {
+          sheetData.push([], ["No records for this date"]);
+        }
 
         const sheet = XLSX.utils.aoa_to_sheet(sheetData);
 
@@ -881,17 +949,19 @@ function DailyHistoryPage() {
         ];
 
         // Excel sheet names: max 31 chars, no special characters
-        const sheetName = String(day.dateKey).replace(/[\\/?*[\]:]/g, "-").slice(0, 31);
+        const sheetName = String(dateKey)
+          .replace(/[\\/?*[\]:]/g, "-")
+          .slice(0, 31);
 
         XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
       });
 
-      const firstDate = days[0].dateKey;
-      const lastDate = days[days.length - 1].dateKey;
+      const firstDate = sortedDates[0];
+      const lastDate = sortedDates[sortedDates.length - 1];
 
       XLSX.writeFile(
         workbook,
-        days.length === 1
+        sortedDates.length === 1
           ? `daily-history_${firstDate}.xlsx`
           : `daily-history_${firstDate}_to_${lastDate}.xlsx`
       );
