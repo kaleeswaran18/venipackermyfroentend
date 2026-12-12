@@ -41,6 +41,10 @@ const byCompanyThenProduct = (a, b) =>
     b.productId?.companyName || ""
   ) || byProductName(a, b);
 
+// items la irukkura oru value key (base / top / reaper) oda total
+const sumValue = (items, key) =>
+  items.reduce((total, stock) => total + Number(stock.values?.[key] || 0), 0);
+
 function FinishedMaterialsoverallstock() {
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
@@ -572,6 +576,15 @@ function FinishedMaterialsoverallstock() {
             ],
           ],
           body,
+          // table ku keela ovvoru column oda total
+          foot: [
+            [
+              { content: "", colSpan: showCompany ? 4 : 3 },
+              ...valueKeys.map((key) => sumValue(items, key)),
+            ],
+          ],
+          showFoot: "lastPage",
+          footStyles: { fillColor: [255, 255, 255], textColor: 20 },
           styles: { fontSize: 9 },
           headStyles: { fillColor: [30, 64, 175] },
           margin: { left: 40, right: 40 },
@@ -579,6 +592,32 @@ function FinishedMaterialsoverallstock() {
 
         cursorY = doc.lastAutoTable.finalY + 24;
       });
+
+      // neraya category irundha mattum location oda overall total
+      if (loc.categories.length > 1) {
+        const allItems = loc.categories.flatMap((cat) => cat.items);
+        const allKeys = [
+          ...new Set(loc.categories.flatMap((cat) => cat.valueKeys)),
+        ];
+
+        ensureSpace(60);
+
+        autoTable(doc, {
+          startY: cursorY,
+          head: [["", ...allKeys.map((key) => `OVERALL ${key.toUpperCase()}`)]],
+          body: [
+            [
+              `Overall Total: ${loc.name}`,
+              ...allKeys.map((key) => sumValue(allItems, key)),
+            ],
+          ],
+          styles: { fontSize: 10, fontStyle: "bold" },
+          headStyles: { fillColor: [30, 64, 175] },
+          margin: { left: 40, right: 40 },
+        });
+
+        cursorY = doc.lastAutoTable.finalY + 24;
+      }
     });
 
     doc.save(`finished-materials-overall-stock-${getFileDate()}.pdf`);
@@ -652,6 +691,19 @@ function FinishedMaterialsoverallstock() {
         pushMerged(`Location: ${loc.name}`);
         rows.push([]);
 
+        // total row: values adhanadhan column ku keela (A-D empty)
+        const pushTotalRow = (items, keys, label = "") => {
+          rows.push([
+            label,
+            "",
+            "",
+            "",
+            ...valueKeys.map((key) =>
+              keys.includes(key) ? sumValue(items, key) : ""
+            ),
+          ]);
+        };
+
         loc.categories.forEach((cat) => {
           pushMerged(`Category: ${cat.name}`);
 
@@ -692,9 +744,22 @@ function FinishedMaterialsoverallstock() {
             ]);
           });
 
+          // oru blank row vittu column totals
+          rows.push([]);
+          pushTotalRow(cat.items, cat.valueKeys);
+
           // categories nadula oru blank row
           rows.push([]);
         });
+
+        // neraya category irundha mattum location oda overall total
+        if (loc.categories.length > 1) {
+          pushTotalRow(
+            loc.categories.flatMap((cat) => cat.items),
+            valueKeys,
+            `Overall Total: ${loc.name}`
+          );
+        }
 
         const sheet = XLSX.utils.aoa_to_sheet(rows);
 
