@@ -12,7 +12,9 @@ import {
   MapPin,
   Calendar,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 
 import api from "../../api/axios";
 
@@ -648,7 +650,7 @@ function Employees() {
         )?.name || "Selected Location";
 
   // =========================================================
-  // DOWNLOAD PDF
+  // GROUPS FOR PDF / EXCEL
   // All Locations -> grouped: location name, then its employees
   // One location  -> only that location's employees
   // =========================================================
@@ -694,6 +696,10 @@ function Employees() {
     return groups;
   };
 
+  // =========================================================
+  // DOWNLOAD PDF
+  // =========================================================
+
   const handleDownloadPdf = () => {
     if (filteredEmployees.length === 0) {
       showToast(
@@ -717,6 +723,126 @@ function Employees() {
         "error",
         "PDF Failed",
         "Failed to generate the PDF."
+      );
+    }
+  };
+
+  // =========================================================
+  // DOWNLOAD EXCEL
+  // All Locations -> grouped: location banner, then its employees
+  // One location  -> only that location's employees
+  // =========================================================
+
+  const handleDownloadExcel = () => {
+    if (filteredEmployees.length === 0) {
+      showToast(
+        "error",
+        "No Employees",
+        "There are no employees to download."
+      );
+
+      return;
+    }
+
+    try {
+      const groups = buildPdfGroups();
+
+      const header = [
+        "#",
+        "Employee Code",
+        "Employee Name",
+        "Phone",
+        "Permanent Location",
+        "Joining Date",
+        "Working Category",
+        "Daily Wage (Rs.)",
+        "Status",
+      ];
+
+      const colCount = header.length;
+
+      const sheetData = [
+        ["Employee List"],
+        [`Location: ${selectedLocationName}`],
+        [`Total Employees: ${filteredEmployees.length}`],
+        [],
+      ];
+
+      const merges = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } },
+      ];
+
+      groups.forEach((group) => {
+        // Location banner
+        merges.push({
+          s: { r: sheetData.length, c: 0 },
+          e: { r: sheetData.length, c: colCount - 1 },
+        });
+
+        sheetData.push([
+          `Location: ${group.locationName}  (${group.employees.length} employees)`,
+        ]);
+
+        sheetData.push(header);
+
+        group.employees.forEach((employee, index) => {
+          sheetData.push([
+            index + 1,
+            employee.employeeCode || "-",
+            employee.name || "-",
+            employee.phone || "-",
+            getLocationName(employee),
+            formatDate(employee.joiningDate),
+            employee.workingCategory || "-",
+            Number(employee.dailyWage) || 0,
+            employee.isActive ? "Active" : "Inactive",
+          ]);
+        });
+
+        sheetData.push([]);
+      });
+
+      const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+      worksheet["!cols"] = [
+        { wch: 5 },
+        { wch: 16 },
+        { wch: 26 },
+        { wch: 14 },
+        { wch: 20 },
+        { wch: 14 },
+        { wch: 20 },
+        { wch: 16 },
+        { wch: 10 },
+      ];
+
+      worksheet["!merges"] = merges;
+
+      const workbook = XLSX.utils.book_new();
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        worksheet,
+        "Employees"
+      );
+
+      const safeLocation = selectedLocationName
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      const today = new Date().toISOString().split("T")[0];
+
+      XLSX.writeFile(
+        workbook,
+        `employees_${safeLocation || "all"}_${today}.xlsx`
+      );
+    } catch (error) {
+      console.error("Employees Excel error:", error);
+
+      showToast(
+        "error",
+        "Excel Failed",
+        "Failed to generate the Excel file."
       );
     }
   };
@@ -1086,7 +1212,7 @@ function Employees() {
                 </p>
               </div>
 
-              {/* LOCATION FILTER + DOWNLOAD PDF */}
+              {/* LOCATION FILTER + DOWNLOAD PDF + DOWNLOAD EXCEL */}
 
               <div
                 style={{
@@ -1174,6 +1300,40 @@ function Employees() {
                   <Download size={16} />
 
                   Download PDF
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadExcel}
+                  disabled={
+                    loading ||
+                    filteredEmployees.length === 0
+                  }
+                  title="Download Excel"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    height: "40px",
+                    padding: "0 16px",
+                    border: "none",
+                    borderRadius: "8px",
+                    background: "#2563eb",
+                    color: "#ffffff",
+                    fontWeight: 700,
+                    cursor:
+                      filteredEmployees.length === 0
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity:
+                      filteredEmployees.length === 0
+                        ? 0.6
+                        : 1,
+                  }}
+                >
+                  <FileSpreadsheet size={16} />
+
+                  Download Excel
                 </button>
               </div>
 

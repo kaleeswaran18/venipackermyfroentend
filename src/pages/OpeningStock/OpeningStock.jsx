@@ -10,7 +10,9 @@ import {
   Hammer,
   Droplets,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -33,6 +35,9 @@ const TAB_TO_TYPE = {
 
 const CFT_TO_CUBIC_METER = 0.0283168;
 const CUBIC_METER_TO_CFT = 35.3147;
+
+// Location dropdown value for "show everything"
+const ALL_LOCATIONS = "all";
 
 /*
  * Empty states for the piece modals
@@ -101,6 +106,12 @@ const calculatePiecesTotal = (pieces = []) => {
   );
 };
 
+const normalizeText = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+
 const OpeningStock = () => {
   const [activeTab, setActiveTab] = useState("items");
 
@@ -122,6 +133,10 @@ const OpeningStock = () => {
   });
 
   const [editingId, setEditingId] = useState(null);
+
+  // Location of the record being edited (needed when "All Locations" is selected)
+  const [editingLocationId, setEditingLocationId] =
+    useState("");
 
   const [dropdownData, setDropdownData] = useState({
     itemCategories: [],
@@ -154,6 +169,8 @@ const OpeningStock = () => {
   const [pieceDeleteModal, setPieceDeleteModal] =
     useState(EMPTY_PIECE_DELETE);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingExcel, setDownloadingExcel] =
+    useState(false);
   const [pieceSaving, setPieceSaving] = useState(false);
 
   const tabs = [
@@ -220,6 +237,8 @@ const OpeningStock = () => {
       : id || "";
   };
 
+  const isAllLocations = location === ALL_LOCATIONS;
+
   const buildStockData = (
     records,
     locationList = locations,
@@ -235,8 +254,10 @@ const OpeningStock = () => {
       const recordLocationId =
         getId(record.location);
 
+      // Filter by location only when a specific location is selected
       if (
         location &&
+        location !== ALL_LOCATIONS &&
         recordLocationId &&
         String(recordLocationId) !== String(location)
       ) {
@@ -268,6 +289,13 @@ const OpeningStock = () => {
         id: record._id || record.id,
         apiId: record._id || record.id,
 
+        locationId: String(recordLocationId || ""),
+
+        locationName: getDisplayName(
+          recordLocationId,
+          locationList
+        ),
+
         categoryId,
         referenceId,
 
@@ -293,6 +321,31 @@ const OpeningStock = () => {
 
         createdAt: record.createdAt,
       });
+    });
+
+    // Order by location (same order as the Location master list)
+    const locationOrder = (stock) => {
+      const index = locationList.findIndex(
+        (item) =>
+          String(getOptionId(item)) ===
+          String(stock.locationId)
+      );
+
+      return index === -1
+        ? Number.MAX_SAFE_INTEGER
+        : index;
+    };
+
+    Object.keys(result).forEach((tab) => {
+      result[tab] = result[tab]
+        .map((stock, index) => ({ stock, index }))
+        .sort(
+          (a, b) =>
+            locationOrder(a.stock) -
+              locationOrder(b.stock) ||
+            a.index - b.index
+        )
+        .map(({ stock }) => stock);
     });
 
     return result;
@@ -486,14 +539,15 @@ const OpeningStock = () => {
       activeTab === "nails" ||
       activeTab === "consumables");
 
-  const selectedLocationName =
-    getOptionName(
-      locations.find(
-        (item) =>
-          String(getOptionId(item)) ===
-          String(location)
-      )
-    ) || "this location";
+  const selectedLocationName = isAllLocations
+    ? "All Locations"
+    : getOptionName(
+        locations.find(
+          (item) =>
+            String(getOptionId(item)) ===
+            String(location)
+        )
+      ) || "this location";
 
   /*
    * ==========================================
@@ -527,6 +581,386 @@ const OpeningStock = () => {
       );
     } finally {
       setDownloading(false);
+    }
+  };
+
+  /*
+   * ==========================================
+   * DOWNLOAD EXCEL
+   * All Locations -> every location, in Location master order
+   * One location  -> only that location
+   *
+   * Sheets: New Items | Used Items | Nails | Consumables
+   * (a sheet is skipped when it has no data)
+   * ==========================================
+   */
+
+  const handleDownloadExcel = async () => {
+    if (!location) {
+      showToast(
+        "error",
+        "Location Required",
+        "Please select a location."
+      );
+
+      return;
+    }
+
+    try {
+      setDownloadingExcel(true);
+
+      // Latest data from the API
+      const response = await api.get("/opening-stock");
+
+      const data = buildStockData(getList(response));
+
+      // Locations to export, in order
+      const targetLocations = isAllLocations
+        ? locations.map((item) => ({
+            id: String(getOptionId(item)),
+            name: getOptionName(item),
+          }))
+        : [
+            {
+              id: String(location),
+              name: selectedLocationName,
+            },
+          ];
+
+      const rowsFor = (list, locationId) =>
+        list.filter(
+          (stock) =>
+            String(stock.locationId) === locationId
+        );
+
+      const newItems = data.items.filter(
+        (stock) =>
+          normalizeText(stock.category) === "newitem"
+      );
+
+      const usedItems = data.items.filter(
+        (stock) =>
+          normalizeText(stock.category) === "useditem"
+      );
+
+      const generatedOn = new Date().toLocaleString(
+        "en-GB"
+      );
+
+      const round = (value, digits) =>
+        Number(Number(value || 0).toFixed(digits));
+
+      /*
+       * Builds one worksheet:
+       * title lines, then for every location a banner,
+       * the column header and that location's rows.
+       */
+      const buildSheet = (
+        title,
+        header,
+        groups,
+        widths,
+        countLabel
+      ) => {
+        const colCount = header.length;
+
+        const sheetRows = [
+          [`Opening Stock - ${title}`],
+          [`Location: ${selectedLocationName}`],
+          [`Generated: ${generatedOn}`],
+          [],
+        ];
+
+        const merges = [
+          {
+            s: { r: 0, c: 0 },
+            e: { r: 0, c: colCount - 1 },
+          },
+        ];
+
+        groups.forEach((group) => {
+          merges.push({
+            s: { r: sheetRows.length, c: 0 },
+            e: { r: sheetRows.length, c: colCount - 1 },
+          });
+
+          sheetRows.push([
+            `Location: ${group.name}  (${group.count} ${countLabel})`,
+          ]);
+
+          sheetRows.push(header);
+
+          group.rows.forEach((row) => sheetRows.push(row));
+
+          sheetRows.push([]);
+        });
+
+        const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
+
+        worksheet["!cols"] = widths.map((wch) => ({ wch }));
+        worksheet["!merges"] = merges;
+
+        return worksheet;
+      };
+
+      const workbook = XLSX.utils.book_new();
+
+      // =================================================
+      // SHEET : NEW ITEMS (piece level + totals)
+      // =================================================
+
+      const newItemGroups = targetLocations
+        .map((loc) => {
+          const stocks = rowsFor(newItems, loc.id);
+
+          const rows = [];
+
+          let locCount = 0;
+          let locCft = 0;
+          let locCubic = 0;
+
+          stocks.forEach((stock, stockIndex) => {
+            const pieces = stock.pieces || [];
+
+            let itemCount = 0;
+            let itemCft = 0;
+            let itemCubic = 0;
+
+            if (pieces.length === 0) {
+              rows.push([
+                stockIndex + 1,
+                stock.name,
+                "",
+                "",
+                "",
+                0,
+                0,
+                0,
+              ]);
+            }
+
+            pieces.forEach((piece) => {
+              const cft = calculatePieceCft(piece);
+              const cubic = calculatePieceCubicMeter(piece);
+              const count = Number(piece.count) || 0;
+
+              itemCount += count;
+              itemCft += cft;
+              itemCubic += cubic;
+
+              rows.push([
+                stockIndex + 1,
+                stock.name,
+                Number(piece.width) || 0,
+                Number(piece.height) || 0,
+                Number(piece.inch) || 0,
+                count,
+                round(cft, 4),
+                round(cubic, 6),
+              ]);
+            });
+
+            if (pieces.length > 0) {
+              rows.push([
+                "",
+                `${stock.name} Total`,
+                "",
+                "",
+                "",
+                itemCount,
+                round(itemCft, 4),
+                round(itemCubic, 6),
+              ]);
+            }
+
+            locCount += itemCount;
+            locCft += itemCft;
+            locCubic += itemCubic;
+          });
+
+          if (stocks.length > 0) {
+            rows.push([
+              "",
+              `${loc.name} Total`,
+              "",
+              "",
+              "",
+              locCount,
+              round(locCft, 4),
+              round(locCubic, 6),
+            ]);
+          }
+
+          return {
+            name: loc.name,
+            count: stocks.length,
+            rows,
+          };
+        })
+        .filter((group) => group.count > 0);
+
+      if (newItemGroups.length > 0) {
+        XLSX.utils.book_append_sheet(
+          workbook,
+          buildSheet(
+            "New Items",
+            [
+              "#",
+              "Item Name",
+              "Width",
+              "Height",
+              "Inch",
+              "Count",
+              "CFT",
+              "Cubic Meter",
+            ],
+            newItemGroups,
+            [6, 28, 10, 10, 10, 10, 12, 14],
+            "items"
+          ),
+          "New Items"
+        );
+      }
+
+      // =================================================
+      // SHEETS : USED ITEMS / NAILS / CONSUMABLES
+      // =================================================
+
+      const addStockSheet = (
+        sheetName,
+        title,
+        list,
+        nameHeader,
+        withCategory
+      ) => {
+        const groups = targetLocations
+          .map((loc) => {
+            const stocks = rowsFor(list, loc.id);
+
+            const rows = stocks.map((stock, index) => {
+              const row = [index + 1];
+
+              if (withCategory) {
+                row.push(stock.category || "-");
+              }
+
+              row.push(
+                stock.name || "-",
+                stock.quantity !== undefined &&
+                  stock.quantity !== null
+                  ? Number(stock.quantity)
+                  : "-",
+                stock.currentStock !== undefined &&
+                  stock.currentStock !== null
+                  ? Number(stock.currentStock)
+                  : "-",
+                stock.unit || "-",
+                stock.createdAt
+                  ? new Date(
+                      stock.createdAt
+                    ).toLocaleString("en-GB")
+                  : "-"
+              );
+
+              return row;
+            });
+
+            return {
+              name: loc.name,
+              count: stocks.length,
+              rows,
+            };
+          })
+          .filter((group) => group.count > 0);
+
+        if (groups.length === 0) return;
+
+        const header = ["#"];
+
+        if (withCategory) header.push("Category");
+
+        header.push(
+          nameHeader,
+          "Opening Stock",
+          "Current Stock",
+          "Unit",
+          "Created At"
+        );
+
+        const widths = withCategory
+          ? [6, 16, 28, 16, 16, 10, 22]
+          : [6, 28, 16, 16, 10, 22];
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          buildSheet(
+            title,
+            header,
+            groups,
+            widths,
+            "items"
+          ),
+          sheetName
+        );
+      };
+
+      addStockSheet(
+        "Used Items",
+        "Used Items",
+        usedItems,
+        "Item Name",
+        true
+      );
+
+      addStockSheet(
+        "Nails",
+        "Nails",
+        data.nails,
+        "Nail Name",
+        false
+      );
+
+      addStockSheet(
+        "Consumables",
+        "Consumables",
+        data.consumables,
+        "Consumable Name",
+        false
+      );
+
+      if (workbook.SheetNames.length === 0) {
+        showToast(
+          "error",
+          "No Data",
+          `No opening stock found for ${selectedLocationName}.`
+        );
+
+        return;
+      }
+
+      const safeLocation = selectedLocationName
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      const today = new Date()
+        .toISOString()
+        .split("T")[0];
+
+      XLSX.writeFile(
+        workbook,
+        `opening-stock_${safeLocation || "all"}_${today}.xlsx`
+      );
+    } catch (error) {
+      console.error("Opening stock Excel error:", error);
+
+      showToast(
+        "error",
+        "Download Failed",
+        error.response?.data?.message ||
+          "Failed to download Excel."
+      );
+    } finally {
+      setDownloadingExcel(false);
     }
   };
 
@@ -613,9 +1047,20 @@ const OpeningStock = () => {
     });
 
     setEditingId(null);
+    setEditingLocationId("");
   };
 
   const handleAddOpeningStock = () => {
+    if (isAllLocations) {
+      showToast(
+        "error",
+        "Select a Location",
+        "Please select a specific location to add opening stock."
+      );
+
+      return;
+    }
+
     resetForm();
     setShowForm(true);
   };
@@ -624,7 +1069,7 @@ const OpeningStock = () => {
     const stockCategory = String(stock.category || "")
       .trim()
       .toLowerCase()
-      .replace(/\\s+/g, "");
+      .replace(/\s+/g, "");
 
     const useCurrentStock =
       activeTab === "nails" ||
@@ -659,6 +1104,8 @@ const OpeningStock = () => {
       stock.apiId || stock.id
     );
 
+    setEditingLocationId(stock.locationId || "");
+
     setShowForm(true);
   };
 
@@ -682,6 +1129,16 @@ const OpeningStock = () => {
         "error",
         "Location Required",
         "Please select a location."
+      );
+
+      return;
+    }
+
+    if (!editingId && isAllLocations) {
+      showToast(
+        "error",
+        "Select a Location",
+        "Please select a specific location to add opening stock."
       );
 
       return;
@@ -796,7 +1253,11 @@ const OpeningStock = () => {
       TAB_TO_TYPE[activeTab];
 
     const payload = {
-      location,
+      // When editing under "All Locations", keep the record's own location
+      location:
+        editingId && editingLocationId
+          ? editingLocationId
+          : location,
       type,
       referenceId: name,
     };
@@ -1245,6 +1706,9 @@ const OpeningStock = () => {
       ? filteredItemData
       : getActiveData();
 
+  // Extra "Location" column only when All Locations is selected
+  const locationColumnCount = isAllLocations ? 1 : 0;
+
   return (
     <div className="opening-stock-layout">
 
@@ -1575,6 +2039,18 @@ const OpeningStock = () => {
               <button
                 type="button"
                 className="add-opening-stock-btn"
+                onClick={handleDownloadExcel}
+                disabled={downloadingExcel || !location}
+              >
+                <FileSpreadsheet size={18} />
+                {downloadingExcel
+                  ? "Downloading..."
+                  : "Download Excel"}
+              </button>
+
+              <button
+                type="button"
+                className="add-opening-stock-btn"
                 onClick={
                   handleAddOpeningStock
                 }
@@ -1597,12 +2073,19 @@ const OpeningStock = () => {
             <select
               id="location"
               value={location}
-              onChange={(event) =>
+              onChange={(event) => {
                 setLocation(
                   event.target.value
-                )
-              }
+                );
+
+                setShowForm(false);
+                resetForm();
+              }}
             >
+              <option value={ALL_LOCATIONS}>
+                All Locations
+              </option>
+
               {locations.map((item) => (
                 <option
                   key={getOptionId(item)}
@@ -2089,6 +2572,10 @@ const OpeningStock = () => {
                   <tr>
                     <th>S.No</th>
 
+                    {isAllLocations && (
+                      <th>Location</th>
+                    )}
+
                     {activeTab === "items" && (
                       <th>Category</th>
                     )}
@@ -2148,6 +2635,15 @@ const OpeningStock = () => {
                           <td>
                             {index + 1}
                           </td>
+
+                          {/* LOCATION (All Locations only) */}
+
+                          {isAllLocations && (
+                            <td>
+                              {stock.locationName ||
+                                "-"}
+                            </td>
+                          )}
 
                           {/* CATEGORY */}
 
@@ -2452,13 +2948,14 @@ const OpeningStock = () => {
                     <tr>
                       <td
                         colSpan={
-                          activeTab ===
+                          (activeTab ===
                           "items"
                             ? itemSubTab ===
                               "newitem"
                               ? 8
                               : 7
-                            : 6
+                            : 6) +
+                          locationColumnCount
                         }
                         className="empty-state"
                       >
