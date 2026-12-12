@@ -511,6 +511,27 @@ function ChargeBlock({
 }
 
 /* =========================================================
+   SUPPLIER API
+   GET /api/suppliers      => all suppliers
+   GET /api/suppliers/:id  => one supplier
+========================================================= */
+
+const SUPPLIER_API = "/api/suppliers";
+
+const fetchSupplierData = async (url) => {
+  const token = localStorage.getItem("token");
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: "include",
+  });
+  if (!response.ok) throw new Error(`Supplier API failed (${response.status})`);
+  return response.json();
+};
+
+const getSupplierName = (supplier) =>
+  supplier?.name || supplier?.supplierName || "";
+
+/* =========================================================
    PAGE
 ========================================================= */
 
@@ -992,6 +1013,62 @@ function NewPurchase() {
     handleReset();
   };
 
+  /* ---------- SUPPLIER (list => select => phone + address) ---------- */
+
+  const [suppliers, setSuppliers] = useState([]);
+  const [supplierId, setSupplierId] = useState("");
+  const [supplierError, setSupplierError] = useState("");
+  const latestSupplierRef = useRef("");
+
+  useEffect(() => {
+    fetchSupplierData(SUPPLIER_API)
+      .then((result) => {
+        const list = Array.isArray(result) ? result : result.data || result.suppliers;
+        if (!Array.isArray(list)) throw new Error("Unexpected supplier list response");
+        setSuppliers(list);
+      })
+      .catch(() => setSupplierError("Unable to load suppliers."));
+  }, []);
+
+  // Also selects the saved supplier in edit mode (matched by name).
+  const selectedSupplier =
+    suppliers.find(
+      (entry) =>
+        String(entry._id) === supplierId &&
+        getSupplierName(entry) === form.supplierName
+    ) || suppliers.find((entry) => getSupplierName(entry) === form.supplierName);
+
+  const setSupplierField = (name, value) =>
+    handleChange({ target: { name, value } });
+
+  const onSupplierChange = async (event) => {
+    const nextId = event.target.value;
+    const listed = suppliers.find((entry) => String(entry._id) === nextId);
+
+    latestSupplierRef.current = nextId;
+    setSupplierId(nextId);
+    setSupplierError("");
+    setSupplierField("supplierName", getSupplierName(listed));
+    setSupplierField("supplierPhone", "");
+    setSupplierField("supplierAddress", "");
+    if (!listed) return;
+
+    try {
+      const result = await fetchSupplierData(`${SUPPLIER_API}/${nextId}`);
+      if (latestSupplierRef.current !== nextId) return; // another one was picked
+      const supplier = result.data || result.supplier || result;
+      setSupplierField(
+        "supplierPhone",
+        supplier.phone || supplier.phoneNumber || supplier.mobile || ""
+      );
+      setSupplierField("supplierAddress", supplier.address || "");
+    } catch {
+      if (latestSupplierRef.current === nextId) {
+        setSupplierError("Unable to load supplier details.");
+      }
+    }
+  };
+
   /* ---------- PIECE TOTALS ---------- */
 
   // Synchronize calculated piece totals with the purchase form payload.
@@ -1359,13 +1436,27 @@ function NewPurchase() {
             <SectionCard number={3} title="Supplier Details">
               <div className="purchase-grid purchase-grid-supplier">
                 <Field label="Supplier Name" required>
-                  <input
-                    type="text"
-                    name="supplierName"
-                    value={form.supplierName}
-                    onChange={handleChange}
-                    placeholder="Enter supplier name"
-                  />
+                  <select
+                    value={
+                      selectedSupplier
+                        ? String(selectedSupplier._id)
+                        : form.supplierName
+                        ? "saved"
+                        : ""
+                    }
+                    onChange={onSupplierChange}
+                  >
+                    <option value="">Select Supplier</option>
+                    {!selectedSupplier && form.supplierName && (
+                      <option value="saved">{form.supplierName}</option>
+                    )}
+                    {suppliers.map((supplier) => (
+                      <option key={supplier._id} value={supplier._id}>
+                        {getSupplierName(supplier)}
+                      </option>
+                    ))}
+                  </select>
+                  {supplierError && <div className="pay-error">{supplierError}</div>}
                 </Field>
 
                 <Field label="Phone">
