@@ -602,14 +602,33 @@ function FinishedMaterialsFiled() {
     ).values(),
   ].sort((a, b) => a.name.localeCompare(b.name));
 
-  const filteredAmounts = amounts.filter((item) => {
-    if (item.isActive === false) return false;
+  // Sort Amount Details using the number inside the category name parentheses.
+  // Example: KAMAZ(1), FEBI(4), PAYMASTER(5) => 1, 4, 5.
+  const getCategorySortNumber = (item) => {
+    const categoryName = getAmountCategoryName(item);
+    const match = String(categoryName).match(/\((\d+)\)\s*$/);
 
-    if (amountCategoryFilter === "all") return true;
+    return match ? Number(match[1]) : -1;
+  };
 
-    const itemCategoryId = item.categoryId?._id || item.categoryId || "";
-    return String(itemCategoryId) === String(amountCategoryFilter);
-  });
+  const filteredAmounts = amounts
+    .filter((item) => {
+      if (item.isActive === false) return false;
+
+      if (amountCategoryFilter === "all") return true;
+
+      const itemCategoryId = item.categoryId?._id || item.categoryId || "";
+      return String(itemCategoryId) === String(amountCategoryFilter);
+    })
+    .sort((a, b) => {
+      const numberDifference =
+        getCategorySortNumber(a) - getCategorySortNumber(b);
+
+      if (numberDifference !== 0) return numberDifference;
+
+      // If the bracket numbers are equal or missing, sort by category name.
+      return getAmountCategoryName(a).localeCompare(getAmountCategoryName(b));
+    });
 
   const getAmountFieldName = (item) => {
     return (
