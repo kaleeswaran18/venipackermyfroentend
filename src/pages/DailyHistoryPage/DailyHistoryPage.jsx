@@ -11,7 +11,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -706,6 +708,200 @@ function DailyHistoryPage() {
   };
 
   // =========================================
+  // DOWNLOAD EXCEL (DATE WISE)
+  // Uses the same data as the PDF (buildPdfDay).
+  // Sheet 1 = Summary of all selected dates
+  // Next sheets = one sheet per date with all sections
+  // =========================================
+
+  const handleDownloadExcel = () => {
+    if (pdfDates.length === 0) return;
+
+    try {
+      const locationName =
+        selectedLocationId === "all"
+          ? "All Locations"
+          : locations.find((item) => item._id === selectedLocationId)?.name || "-";
+
+      const days = [...pdfDates].sort().map(buildPdfDay);
+
+      // multi-line text -> single line for Excel cells
+      const cleanCell = (value) =>
+        typeof value === "string"
+          ? value.replace(/\n+/g, " | ")
+          : value === undefined || value === null || value === ""
+            ? "-"
+            : value;
+
+      const cleanRows = (rows) =>
+        rows.map((row) => row.map((cell) => cleanCell(cell)));
+
+      // ---------- SUMMARY SHEET ----------
+
+      const summaryData = [
+        ["Daily History Report"],
+        [`Location: ${locationName}`],
+        [`Total Dates: ${days.length}`],
+        [],
+        [
+          "Date",
+          "Attendance",
+          "Production",
+          "Consumption",
+          "Customer Delivery",
+          "Update History",
+        ],
+        ...days.map((day) => [
+          day.title,
+          day.attendance.length,
+          day.production.length,
+          day.consumption.length,
+          day.deliveries.length,
+          day.history.length,
+        ]),
+      ];
+
+      const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
+
+      summarySheet["!cols"] = [
+        { wch: 34 },
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 18 },
+        { wch: 16 },
+      ];
+      summarySheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, summarySheet, "Summary");
+
+      // ---------- ONE SHEET PER DATE ----------
+
+      const sections = [
+        {
+          key: "attendance",
+          title: "Attendance",
+          headers: [
+            "Employee",
+            "Status",
+            "Work Category",
+            "Location",
+            "Punch In",
+            "Punch Out",
+            "Working Hours",
+            "Remark",
+          ],
+        },
+        {
+          key: "production",
+          title: "Production",
+          headers: [
+            "Product",
+            "Company",
+            "Values",
+            "Location",
+            "Remark",
+            "Updated By",
+          ],
+        },
+        {
+          key: "consumption",
+          title: "Consumption",
+          headers: [
+            "Reference",
+            "Type",
+            "Values",
+            "Location",
+            "Remark",
+            "Updated By",
+          ],
+        },
+        {
+          key: "deliveries",
+          title: "Customer Delivery",
+          headers: [
+            "Delivery No",
+            "Customer / Company",
+            "Location",
+            "Status",
+            "Products",
+            "Tax Amount",
+            "Remarks",
+          ],
+        },
+        {
+          key: "history",
+          title: "Update History",
+          headers: [
+            "Time",
+            "Type",
+            "Action",
+            "Location",
+            "Details",
+            "Old Value",
+            "New Value",
+            "Updated By",
+          ],
+        },
+      ];
+
+      days.forEach((day) => {
+        const sheetData = [
+          [day.title],
+          [`Location: ${locationName}`],
+        ];
+
+        sections.forEach((section) => {
+          const rows = day[section.key] || [];
+
+          sheetData.push([]);
+          sheetData.push([`${section.title} (${rows.length})`]);
+
+          if (rows.length === 0) {
+            sheetData.push([`No ${section.title.toLowerCase()} records`]);
+            return;
+          }
+
+          sheetData.push(section.headers);
+          sheetData.push(...cleanRows(rows));
+        });
+
+        const sheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+        sheet["!cols"] = [
+          { wch: 24 },
+          { wch: 22 },
+          { wch: 28 },
+          { wch: 20 },
+          { wch: 40 },
+          { wch: 30 },
+          { wch: 30 },
+          { wch: 20 },
+        ];
+
+        // Excel sheet names: max 31 chars, no special characters
+        const sheetName = String(day.dateKey).replace(/[\\/?*[\]:]/g, "-").slice(0, 31);
+
+        XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
+      });
+
+      const firstDate = days[0].dateKey;
+      const lastDate = days[days.length - 1].dateKey;
+
+      XLSX.writeFile(
+        workbook,
+        days.length === 1
+          ? `daily-history_${firstDate}.xlsx`
+          : `daily-history_${firstDate}_to_${lastDate}.xlsx`
+      );
+    } catch (err) {
+      console.error("Daily history Excel error:", err);
+      window.alert("Unable to download Excel.");
+    }
+  };
+
+  // =========================================
   // SHELL (sidebar + header stay as they are)
   // =========================================
 
@@ -827,12 +1023,20 @@ function DailyHistoryPage() {
                 </>
               )}
 
+              <div
+                style={{
+                  marginLeft: "auto",
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 10,
+                }}
+              >
               <button
                 type="button"
                 onClick={handleDownloadPdf}
                 disabled={pdfDates.length === 0 || moduleLoading || Boolean(moduleError)}
                 style={{
-                  marginLeft: "auto",
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 8,
@@ -850,6 +1054,30 @@ function DailyHistoryPage() {
                 Download PDF
                 {multiSelect ? ` (${pickedDates.length} ${pickedDates.length === 1 ? "date" : "dates"})` : ""}
               </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                disabled={pdfDates.length === 0 || moduleLoading || Boolean(moduleError)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "10px 16px",
+                  border: "none",
+                  borderRadius: 8,
+                  background: "#16a34a",
+                  color: "#fff",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  opacity: pdfDates.length === 0 || moduleLoading || moduleError ? 0.5 : 1,
+                }}
+              >
+                <FileSpreadsheet size={16} />
+                Download Excel
+                {multiSelect ? ` (${pickedDates.length} ${pickedDates.length === 1 ? "date" : "dates"})` : ""}
+              </button>
+              </div>
             </div>
 
             <div className="dh-strip" ref={stripRef}>
