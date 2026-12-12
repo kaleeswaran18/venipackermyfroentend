@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, X, CheckCircle, AlertCircle } from "lucide-react";
+import { Plus, Pencil, Trash2, X, CheckCircle, AlertCircle, Building2, Truck } from "lucide-react";
 import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import "./Companies.css";
+import "./Companies.supplier-tabs.css";
 
 const emptyForm = {
   companyName: "",
@@ -15,8 +16,20 @@ const emptyForm = {
   remarks: "",
 };
 
+const emptySupplierForm = {
+  supplierName: "",
+  phoneNumber: "",
+  address: "",
+};
+
 function Companies() {
+  const [activeTab, setActiveTab] = useState("company");
   const [showForm, setShowForm] = useState(false);
+  const [showSupplierForm, setShowSupplierForm] = useState(false);
+  const [supplierForm, setSupplierForm] = useState(emptySupplierForm);
+  const [editingSupplierId, setEditingSupplierId] = useState(null);
+  const [suppliers, setSuppliers] = useState([]);
+  const [supplierLoading, setSupplierLoading] = useState(false);
   const [formData, setFormData] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [companies, setCompanies] = useState([]);
@@ -42,9 +55,89 @@ function Companies() {
     }
   };
 
+  const getSuppliers = async () => {
+    try {
+      setSupplierLoading(true);
+      const response = await api.get("/suppliers");
+      setSuppliers(response.data.data || []);
+    } catch (error) {
+      console.error("Get suppliers error:", error);
+      showToast("error", "Error", error.response?.data?.message || "Failed to fetch suppliers");
+    } finally {
+      setSupplierLoading(false);
+    }
+  };
+
   useEffect(() => {
     getCompanies();
+    getSuppliers();
   }, []);
+
+  const handleSupplierChange = (event) => {
+    const { name, value } = event.target;
+    setSupplierForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const resetSupplierForm = () => {
+    setSupplierForm(emptySupplierForm);
+    setEditingSupplierId(null);
+    setShowSupplierForm(false);
+  };
+
+  const handleSupplierSubmit = async (event) => {
+    event.preventDefault();
+    const payload = Object.fromEntries(
+      Object.entries(supplierForm).map(([key, value]) => [key, value.trim()])
+    );
+
+    if (!payload.supplierName) {
+      showToast("error", "Supplier Name Required", "Please enter a supplier name.");
+      return;
+    }
+
+    try {
+      if (editingSupplierId) {
+        await api.patch(`/suppliers/${editingSupplierId}`, payload);
+        showToast("success", "Supplier Updated", "Supplier details updated successfully.");
+      } else {
+        await api.post("/suppliers", payload);
+        showToast("success", "Supplier Added", "Supplier added successfully.");
+      }
+      await getSuppliers();
+      resetSupplierForm();
+    } catch (error) {
+      console.error("Save supplier error:", error);
+      showToast("error", "Error", error.response?.data?.message || "Failed to save supplier.");
+    }
+  };
+
+  const handleAddSupplier = () => {
+    setSupplierForm(emptySupplierForm);
+    setEditingSupplierId(null);
+    setShowSupplierForm(true);
+  };
+
+  const handleEditSupplier = (supplier) => {
+    setSupplierForm({
+      supplierName: supplier.supplierName || "",
+      phoneNumber: supplier.phoneNumber || "",
+      address: supplier.address || "",
+    });
+    setEditingSupplierId(supplier._id);
+    setShowSupplierForm(true);
+  };
+
+  const handleDeleteSupplier = async (supplier) => {
+    if (!window.confirm(`Are you sure you want to deactivate ${supplier.supplierName}?`)) return;
+    try {
+      await api.delete(`/suppliers/${supplier._id}`);
+      showToast("success", "Supplier Deactivated", "Supplier deactivated successfully.");
+      await getSuppliers();
+    } catch (error) {
+      console.error("Deactivate supplier error:", error);
+      showToast("error", "Action Failed", error.response?.data?.message || "Failed to deactivate supplier.");
+    }
+  };
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -164,14 +257,36 @@ function Companies() {
         <main className="companies-content">
           <div className="companies-page-header">
             <div>
-              <h1>Companies</h1>
-              <p>Manage all customer companies.</p>
+              <h1>Company & Supplier Management</h1>
+              <p>Manage company details and supplier information.</p>
             </div>
             <button type="button" className="add-company-btn" onClick={handleAddCompany}>
               <Plus size={18} /> Add Company
             </button>
           </div>
 
+          <div className="company-tabs" role="tablist" aria-label="Company and supplier tabs">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "company"}
+              className={`company-tab-btn ${activeTab === "company" ? "active" : ""}`}
+              onClick={() => { setActiveTab("company"); resetSupplierForm(); }}
+            >
+              <Building2 size={17} /> Company
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "supplier"}
+              className={`company-tab-btn ${activeTab === "supplier" ? "active" : ""}`}
+              onClick={() => { setActiveTab("supplier"); resetForm(); }}
+            >
+              <Truck size={17} /> Add Supplier Details
+            </button>
+          </div>
+
+          {activeTab === "company" && <>
           {showForm && (
             <section className="company-form-card">
               <div className="company-form-header">
@@ -287,6 +402,145 @@ function Companies() {
               </table>
             </div>
           </section>
+          </>}
+
+          {activeTab === "supplier" && (
+            <>
+              <div className="companies-page-header supplier-page-actions">
+                <div>
+                  <h2>Supplier Details</h2>
+                  <p>Add suppliers and view saved supplier records.</p>
+                </div>
+                <button type="button" className="add-company-btn" onClick={handleAddSupplier}>
+                  <Plus size={18} /> Add Supplier
+                </button>
+              </div>
+
+              {showSupplierForm && (
+                <section className="company-form-card">
+                  <div className="company-form-header">
+                    <div>
+                      <h2>{editingSupplierId ? "Edit Supplier Details" : "Add Supplier Details"}</h2>
+                      <p>{editingSupplierId ? "Update supplier information." : "Enter the supplier name, phone number and address."}</p>
+                    </div>
+                    <button type="button" className="company-close-form" onClick={resetSupplierForm} aria-label="Close supplier form">
+                      <X size={20} />
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleSupplierSubmit}>
+                    <div className="company-form-grid">
+                      <div className="company-form-group">
+                        <label htmlFor="supplierName">Supplier Name <span>*</span></label>
+                        <input
+                          id="supplierName"
+                          name="supplierName"
+                          value={supplierForm.supplierName}
+                          onChange={handleSupplierChange}
+                          placeholder="Enter supplier name"
+                          required
+                        />
+                      </div>
+                      <div className="company-form-group">
+                        <label htmlFor="phoneNumber">Phone Number</label>
+                        <input
+                          id="phoneNumber"
+                          type="tel"
+                          name="phoneNumber"
+                          value={supplierForm.phoneNumber}
+                          onChange={handleSupplierChange}
+                          placeholder="Enter phone number"
+                        />
+                      </div>
+                      <div className="company-form-group company-full-width">
+                        <label htmlFor="supplierAddress">Address</label>
+                        <textarea
+                          id="supplierAddress"
+                          name="address"
+                          rows="2"
+                          value={supplierForm.address}
+                          onChange={handleSupplierChange}
+                          placeholder="Enter supplier address"
+                        />
+                      </div>
+                    </div>
+                    <div className="company-form-actions">
+                      <button type="button" className="company-cancel-btn" onClick={resetSupplierForm}>Cancel</button>
+                      <button type="submit" className="save-company-btn">
+                        {editingSupplierId ? "Update Supplier" : "Save Supplier"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
+
+              <section className="companies-table-card">
+                <div className="company-table-header">
+                  <div>
+                    <h2>All Suppliers</h2>
+                    <p>{suppliers.length} {suppliers.length === 1 ? "supplier" : "suppliers"} available</p>
+                  </div>
+                </div>
+                <div className="company-table-wrapper">
+                  <table className="companies-table">
+                    <thead>
+                      <tr>
+                        <th>S.No</th>
+                        <th>Supplier Name</th>
+                        <th>Phone Number</th>
+                        <th>Address</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {supplierLoading ? (
+                        <tr><td colSpan="6" className="company-empty-state">Loading suppliers...</td></tr>
+                      ) : suppliers.length ? (
+                        suppliers.map((supplier, index) => (
+                          <tr key={supplier._id}>
+                            <td>{index + 1}</td>
+                            <td className="company-name">{supplier.supplierName}</td>
+                            <td>{supplier.phoneNumber || "-"}</td>
+                            <td>{supplier.address || "-"}</td>
+                            <td>
+                              <span className={supplier.isActive ? "company-active" : "company-inactive"}>
+                                {supplier.isActive ? "Active" : "Inactive"}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="company-action-buttons">
+                                <button
+                                  type="button"
+                                  className="company-edit-btn"
+                                  onClick={() => handleEditSupplier(supplier)}
+                                  aria-label={`Edit ${supplier.supplierName}`}
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                                {supplier.isActive !== false && (
+                                  <button
+                                    type="button"
+                                    className="company-delete-btn"
+                                    onClick={() => handleDeleteSupplier(supplier)}
+                                    aria-label={`Deactivate ${supplier.supplierName}`}
+                                  >
+                                    <Trash2 size={16} />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr><td colSpan="6" className="company-empty-state">No suppliers found. Click Add Supplier to create one.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
         </main>
       </div>
     </div>
