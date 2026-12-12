@@ -118,7 +118,7 @@ const OpeningStock = () => {
   // Items sub-tab
   const [itemSubTab, setItemSubTab] = useState("newitem");
 
-  const [location, setLocation] = useState("");
+  const [location, setLocation] = useState(ALL_LOCATIONS);
   const [locations, setLocations] = useState([]);
 
   const [showForm, setShowForm] = useState(false);
@@ -420,12 +420,6 @@ const OpeningStock = () => {
           )
         );
 
-        if (locationList.length > 0) {
-          setLocation((current) =>
-            current ||
-            getOptionId(locationList[0])
-          );
-        }
       } catch (error) {
         console.error(
           "Opening Stock API error:",
