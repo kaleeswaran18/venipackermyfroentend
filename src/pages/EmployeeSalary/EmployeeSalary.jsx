@@ -932,7 +932,7 @@ function EmployeeSalary() {
   };
 
   // =======================================================
-  // DOWNLOAD EXCEL (LOCATION-WISE + 7 DAYS DETAIL)
+  // DOWNLOAD EXCEL (SUMMARY + ONE ATTENDANCE SHEET PER LOCATION)
   // =======================================================
 
   const handleDownloadExcel = () => {
@@ -1125,7 +1125,17 @@ function EmployeeSalary() {
     summarySheet["!merges"] = merges;
 
     // =====================================================
-    // SHEET 2 : DAILY ATTENDANCE (LOCATION > EMPLOYEE > 7 DAYS)
+    // WORKBOOK
+    // =====================================================
+
+    const workbook = XLSX.utils.book_new();
+
+    // Sheet 1 : Weekly Salary (location-wise summary)
+    XLSX.utils.book_append_sheet(workbook, summarySheet, "Weekly Salary");
+
+    // =====================================================
+    // SHEET 2+ : ONE ATTENDANCE SHEET PER LOCATION
+    // (employee > 7 days detail)
     // =====================================================
 
     const dailyHeader = [
@@ -1142,28 +1152,41 @@ function EmployeeSalary() {
 
     const dailyColCount = dailyHeader.length;
 
-    const dailyData = [
-      ["Employee Daily Attendance Report"],
-      [`Week: ${weekLabel}`],
-      [`Location: ${locationLabel}`],
-      [`Employee: ${employeeLabel}`],
-      [],
-    ];
+    const usedSheetNames = new Set(["Weekly Salary"]);
 
-    const dailyMerges = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: dailyColCount - 1 } },
-    ];
+    const makeSheetName = (name) => {
+      const base = `${name} Attendance`
+        .replace(/[\\/?*[\]:]/g, "-")
+        .slice(0, 31);
+
+      let finalName = base;
+      let counter = 2;
+
+      while (usedSheetNames.has(finalName)) {
+        const suffix = ` (${counter})`;
+        finalName = base.slice(0, 31 - suffix.length) + suffix;
+        counter += 1;
+      }
+
+      usedSheetNames.add(finalName);
+
+      return finalName;
+    };
 
     locationGroups.forEach((group) => {
-      dailyMerges.push({
-        s: { r: dailyData.length, c: 0 },
-        e: { r: dailyData.length, c: dailyColCount - 1 },
-      });
+      const dailyData = [
+        [`Daily Attendance Report - ${group.name}`],
+        [`Week: ${weekLabel}`],
+        [`Location: ${group.name}  (${group.employees.length} employees)`],
+        [],
+      ];
 
-      dailyData.push([`LOCATION: ${group.name}`]);
-      dailyData.push([]);
+      const dailyMerges = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: dailyColCount - 1 } },
+      ];
 
       group.employees.forEach((employee) => {
+        // Employee banner
         dailyMerges.push({
           s: { r: dailyData.length, c: 0 },
           e: { r: dailyData.length, c: dailyColCount - 1 },
@@ -1175,6 +1198,7 @@ function EmployeeSalary() {
 
         dailyData.push(dailyHeader);
 
+        // 7 days
         WEEK_DAYS.forEach((day, index) => {
           const attendance = employee.attendance?.[day.key] || {
             status: "No Data",
@@ -1203,6 +1227,7 @@ function EmployeeSalary() {
           ]);
         });
 
+        // Employee summary row
         dailyData.push([
           "Summary",
           "",
@@ -1218,33 +1243,28 @@ function EmployeeSalary() {
         dailyData.push([]);
       });
 
-      dailyData.push([]);
+      const dailySheet = XLSX.utils.aoa_to_sheet(dailyData);
+
+      dailySheet["!cols"] = [
+        { wch: 14 },
+        { wch: 8 },
+        { wch: 36 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 16 },
+        { wch: 10 },
+        { wch: 14 },
+        { wch: 50 },
+      ];
+
+      dailySheet["!merges"] = dailyMerges;
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        dailySheet,
+        makeSheetName(group.name)
+      );
     });
-
-    const dailySheet = XLSX.utils.aoa_to_sheet(dailyData);
-
-    dailySheet["!cols"] = [
-      { wch: 14 },
-      { wch: 8 },
-      { wch: 36 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 16 },
-      { wch: 10 },
-      { wch: 14 },
-      { wch: 50 },
-    ];
-
-    dailySheet["!merges"] = dailyMerges;
-
-    // =====================================================
-    // WORKBOOK
-    // =====================================================
-
-    const workbook = XLSX.utils.book_new();
-
-    XLSX.utils.book_append_sheet(workbook, summarySheet, "Weekly Salary");
-    XLSX.utils.book_append_sheet(workbook, dailySheet, "Daily Attendance");
 
     const fileName = `employee-salary_${getDateKey(weekStart)}_to_${getDateKey(weekEnd)}.xlsx`;
 
