@@ -14,9 +14,11 @@ import {
   X,
   Check,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -930,6 +932,148 @@ function EmployeeSalary() {
   };
 
   // =======================================================
+  // DOWNLOAD EXCEL (BASED ON LOCATION + EMPLOYEE FILTER)
+  // =======================================================
+
+  const handleDownloadExcel = () => {
+    if (filteredEmployees.length === 0) {
+      alert("No records to export.");
+      return;
+    }
+
+    const locationLabel =
+      location === "all"
+        ? "All Locations"
+        : getLocationName(location);
+
+    const employeeLabel =
+      employeeId === "all"
+        ? "All Employees"
+        : employeeMaster.find(
+            (item) =>
+              getId(item._id || item.id) === employeeId
+          )?.name || "-";
+
+    const weekLabel = `${formatDate(weekStart)} - ${formatDate(weekEnd)}`;
+
+    const header = [
+      "#",
+      "Employee",
+      "Emp ID",
+      "Location",
+      "Daily Wage (Rs.)",
+      "Working Days",
+      "Half Days",
+      "Leave Days",
+      "OT Hours",
+      "Basic (Rs.)",
+      "OT Amount (Rs.)",
+      "Advance (Rs.)",
+      "Final Payable (Rs.)",
+      "Status",
+    ];
+
+    const rows = filteredEmployees.map((employee, index) => [
+      index + 1,
+      employee.name,
+      employee.id,
+      employee.location,
+      employee.dailyWage,
+      employee.workingDays,
+      employee.halfDays,
+      employee.leaveDays,
+      employee.otHours,
+      employee.basicSalary,
+      employee.otAmount,
+      employee.advance,
+      employee.finalPayable,
+      employee.paymentStatus,
+    ]);
+
+    const totals = filteredEmployees.reduce(
+      (result, employee) => {
+        result.workingDays += employee.workingDays;
+        result.halfDays += employee.halfDays;
+        result.leaveDays += employee.leaveDays;
+        result.otHours += employee.otHours;
+        result.basicSalary += employee.basicSalary;
+        result.otAmount += employee.otAmount;
+        result.advance += employee.advance;
+        result.finalPayable += employee.finalPayable;
+        return result;
+      },
+      {
+        workingDays: 0,
+        halfDays: 0,
+        leaveDays: 0,
+        otHours: 0,
+        basicSalary: 0,
+        otAmount: 0,
+        advance: 0,
+        finalPayable: 0,
+      }
+    );
+
+    const totalRow = [
+      "",
+      "Total",
+      "",
+      "",
+      "",
+      totals.workingDays,
+      totals.halfDays,
+      totals.leaveDays,
+      totals.otHours,
+      totals.basicSalary,
+      totals.otAmount,
+      totals.advance,
+      totals.finalPayable,
+      "",
+    ];
+
+    const sheetData = [
+      ["Employee Weekly Salary Report"],
+      [`Week: ${weekLabel}`],
+      [`Location: ${locationLabel}`],
+      [`Employee: ${employeeLabel}`],
+      [],
+      header,
+      ...rows,
+      totalRow,
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    // Column widths
+    worksheet["!cols"] = [
+      { wch: 5 },
+      { wch: 24 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 14 },
+      { wch: 11 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 10 },
+    ];
+
+    // Title row merge
+    worksheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 13 } }];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Weekly Salary");
+
+    const fileName = `employee-salary_${getDateKey(weekStart)}_to_${getDateKey(weekEnd)}.xlsx`;
+
+    XLSX.writeFile(workbook, fileName);
+  };
+
+  // =======================================================
   // RENDER
   // =======================================================
 
@@ -1165,6 +1309,20 @@ function EmployeeSalary() {
                 <Download size={19} />
 
                 Download PDF
+              </button>
+
+              {/* Download Excel */}
+
+              <button
+                type="button"
+                className="salary-xlsx-btn"
+                onClick={handleDownloadExcel}
+                title="Download Excel"
+                disabled={loading || filteredEmployees.length === 0}
+              >
+                <FileSpreadsheet size={19} />
+
+                Download Excel
               </button>
 
             </div>
