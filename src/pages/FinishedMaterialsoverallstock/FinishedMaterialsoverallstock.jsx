@@ -543,9 +543,12 @@ function FinishedMaterialsoverallstock() {
       loc.categories.forEach((cat) => {
         const { valueKeys, items } = cat;
 
+        // M CITY category ku Company Name column venam
+        const showCompany = !isMcityCategory(cat.name);
+
         const body = items.map((stock, index) => [
           index + 1,
-          stock.productId?.companyName || "-",
+          ...(showCompany ? [stock.productId?.companyName || "-"] : []),
           stock.productId?.name || "-",
           stock.locationId?.name || "-",
           ...valueKeys.map((key) => stock.values?.[key] ?? 0),
@@ -562,7 +565,7 @@ function FinishedMaterialsoverallstock() {
           head: [
             [
               "S.No",
-              "Company Name",
+              ...(showCompany ? ["Company Name"] : []),
               "Product",
               "Location",
               ...valueKeys.map((key) => key.toUpperCase()),
@@ -652,19 +655,36 @@ function FinishedMaterialsoverallstock() {
         loc.categories.forEach((cat) => {
           pushMerged(`Category: ${cat.name}`);
 
-          rows.push([
+          // M CITY category ku Company Name column venam.
+          // Value columns align aaga Product cell-ah B:C merge panrom.
+          const showCompany = !isMcityCategory(cat.name);
+
+          const pushTableRow = (cells) => {
+            rows.push(cells);
+
+            if (!showCompany) {
+              merges.push({
+                s: { r: rows.length - 1, c: 1 },
+                e: { r: rows.length - 1, c: 2 },
+              });
+            }
+          };
+
+          pushTableRow([
             "S.No",
-            "Company Name",
-            "Product",
+            showCompany ? "Company Name" : "Product",
+            showCompany ? "Product" : "",
             "Location",
             ...valueKeys.map((key) => key.toUpperCase()),
           ]);
 
           cat.items.forEach((stock, index) => {
-            rows.push([
+            pushTableRow([
               index + 1,
-              stock.productId?.companyName || "-",
-              stock.productId?.name || "-",
+              showCompany
+                ? stock.productId?.companyName || "-"
+                : stock.productId?.name || "-",
+              showCompany ? stock.productId?.name || "-" : "",
               stock.locationId?.name || "-",
               ...valueKeys.map((key) =>
                 cat.valueKeys.includes(key) ? stock.values?.[key] ?? 0 : ""
