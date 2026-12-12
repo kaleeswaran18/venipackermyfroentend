@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
@@ -10,7 +9,12 @@ import {
   Briefcase,
   CreditCard,
   Wallet,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 
 import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
@@ -239,6 +243,249 @@ function ContractWork() {
       paidAmount,
       balanceAmount,
     };
+  };
+
+  // =====================================
+  // EXPORT HELPERS (PDF / EXCEL)
+  // Uses the same filters as the table
+  // (search + location).
+  // =====================================
+
+  const getLocationFilterLabel = () => {
+    if (!selectedLocation) return "All Locations";
+
+    return (
+      locations.find((item) => item._id === selectedLocation)?.name || "-"
+    );
+  };
+
+  const getExportRows = () =>
+    filteredContracts.map((contract, index) => {
+      const summary = getPaymentSummary(contract);
+
+      return {
+        sno: index + 1,
+        contractor: contract.contractorName || "-",
+        location: contract.location?.name || "-",
+        work: contract.workDescription || "-",
+        startingDate: formatDate(contract.startingDate),
+        endingDate: formatDate(contract.endingDate),
+        contractAmount: Number(contract.contractAmount || 0),
+        advance: summary.advanceAmount,
+        paid: summary.paidAmount,
+        balance: summary.balanceAmount,
+      };
+    });
+
+  const getExportTotals = (rows) =>
+    rows.reduce(
+      (result, row) => {
+        result.contractAmount += row.contractAmount;
+        result.advance += row.advance;
+        result.paid += row.paid;
+        result.balance += row.balance;
+        return result;
+      },
+      { contractAmount: 0, advance: 0, paid: 0, balance: 0 }
+    );
+
+  // =====================================
+  // DOWNLOAD PDF
+  // =====================================
+
+  const handleDownloadPDF = () => {
+    if (filteredContracts.length === 0) {
+      showToast("error", "No Data", "No contract works to export.");
+      return;
+    }
+
+    try {
+      const rows = getExportRows();
+      const totals = getExportTotals(rows);
+
+      const doc = new jsPDF({
+        orientation: "landscape",
+        unit: "pt",
+        format: "a4",
+      });
+
+      doc.setFontSize(16);
+      doc.setFont("helvetica", "bold");
+      doc.text("Contract Work Report", 40, 40);
+
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "normal");
+      doc.text(`Location: ${getLocationFilterLabel()}`, 40, 60);
+      doc.text(`Search: ${search.trim() || "-"}`, 40, 75);
+      doc.text(`Total Records: ${rows.length}`, 40, 90);
+
+      autoTable(doc, {
+        startY: 105,
+        head: [
+          [
+            "#",
+            "Contractor",
+            "Location",
+            "Work Description",
+            "Starting Date",
+            "Ending Date",
+            "Contract (Rs.)",
+            "Advance (Rs.)",
+            "Paid (Rs.)",
+            "Balance (Rs.)",
+          ],
+        ],
+        body: rows.map((row) => [
+          row.sno,
+          row.contractor,
+          row.location,
+          row.work,
+          row.startingDate,
+          row.endingDate,
+          row.contractAmount.toLocaleString("en-IN"),
+          row.advance.toLocaleString("en-IN"),
+          row.paid.toLocaleString("en-IN"),
+          row.balance.toLocaleString("en-IN"),
+        ]),
+        foot: [
+          [
+            "",
+            "Total",
+            "",
+            "",
+            "",
+            "",
+            totals.contractAmount.toLocaleString("en-IN"),
+            totals.advance.toLocaleString("en-IN"),
+            totals.paid.toLocaleString("en-IN"),
+            totals.balance.toLocaleString("en-IN"),
+          ],
+        ],
+        theme: "grid",
+        styles: { fontSize: 9, cellPadding: 5 },
+        headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+        footStyles: {
+          fillColor: [241, 245, 249],
+          textColor: 20,
+          fontStyle: "bold",
+        },
+        columnStyles: {
+          0: { cellWidth: 28 },
+          3: { cellWidth: 150 },
+          6: { halign: "right" },
+          7: { halign: "right" },
+          8: { halign: "right" },
+          9: { halign: "right" },
+        },
+        showFoot: "lastPage",
+        didDrawPage: (data) => {
+          doc.setFontSize(8);
+          doc.text(
+            `Page ${data.pageNumber}`,
+            doc.internal.pageSize.getWidth() - 70,
+            doc.internal.pageSize.getHeight() - 20
+          );
+        },
+      });
+
+      doc.save(`contract-work_${today}.pdf`);
+    } catch (error) {
+      console.error("Contract PDF error:", error);
+
+      showToast("error", "Download Failed", "Failed to download PDF.");
+    }
+  };
+
+  // =====================================
+  // DOWNLOAD EXCEL
+  // =====================================
+
+  const handleDownloadExcel = () => {
+    if (filteredContracts.length === 0) {
+      showToast("error", "No Data", "No contract works to export.");
+      return;
+    }
+
+    try {
+      const rows = getExportRows();
+      const totals = getExportTotals(rows);
+
+      const header = [
+        "S.No",
+        "Contractor",
+        "Location",
+        "Work Description",
+        "Starting Date",
+        "Ending Date",
+        "Contract Amount (Rs.)",
+        "Advance (Rs.)",
+        "Paid Amount (Rs.)",
+        "Balance (Rs.)",
+      ];
+
+      const bodyRows = rows.map((row) => [
+        row.sno,
+        row.contractor,
+        row.location,
+        row.work,
+        row.startingDate,
+        row.endingDate,
+        row.contractAmount,
+        row.advance,
+        row.paid,
+        row.balance,
+      ]);
+
+      const totalRow = [
+        "",
+        "Total",
+        "",
+        "",
+        "",
+        "",
+        totals.contractAmount,
+        totals.advance,
+        totals.paid,
+        totals.balance,
+      ];
+
+      const sheetData = [
+        ["Contract Work Report"],
+        [`Location: ${getLocationFilterLabel()}`],
+        [`Search: ${search.trim() || "-"}`],
+        [`Total Records: ${rows.length}`],
+        [],
+        header,
+        ...bodyRows,
+        totalRow,
+      ];
+
+      const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+      worksheet["!cols"] = [
+        { wch: 7 },
+        { wch: 24 },
+        { wch: 20 },
+        { wch: 40 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 22 },
+        { wch: 16 },
+        { wch: 18 },
+        { wch: 16 },
+      ];
+
+      worksheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 9 } }];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Contract Work");
+
+      XLSX.writeFile(workbook, `contract-work_${today}.xlsx`);
+    } catch (error) {
+      console.error("Contract Excel error:", error);
+
+      showToast("error", "Download Failed", "Failed to download Excel.");
+    }
   };
 
   // =====================================
@@ -1300,6 +1547,28 @@ function ContractWork() {
               }}
             >
               Clear Filters
+            </button>
+
+            <button
+              type="button"
+              className="contract-work-pdf-btn"
+              onClick={handleDownloadPDF}
+              title="Download PDF"
+              disabled={loading || filteredContracts.length === 0}
+            >
+              <Download size={17} />
+              PDF
+            </button>
+
+            <button
+              type="button"
+              className="contract-work-xlsx-btn"
+              onClick={handleDownloadExcel}
+              title="Download Excel"
+              disabled={loading || filteredContracts.length === 0}
+            >
+              <FileSpreadsheet size={17} />
+              Excel
             </button>
 
           </section>

@@ -798,3 +798,55 @@
     font-size: 13px;
   }
 }
+/* =========================
+   PDF / EXCEL DOWNLOAD BUTTONS
+========================= */
+
+.contract-work-pdf-btn,
+.contract-work-xlsx-btn {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 8px;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  align-self: flex-end;
+  transition: 0.2s ease;
+}
+
+.contract-work-pdf-btn {
+  background: #2563eb;
+}
+
+.contract-work-pdf-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.contract-work-xlsx-btn {
+  background: #16a34a;
+}
+
+.contract-work-xlsx-btn:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.contract-work-pdf-btn:disabled,
+.contract-work-xlsx-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 700px) {
+  .contract-work-pdf-btn,
+  .contract-work-xlsx-btn {
+    width: 100%;
+  }
+}

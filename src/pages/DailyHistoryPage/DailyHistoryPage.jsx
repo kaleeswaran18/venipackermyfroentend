@@ -15,12 +15,11 @@ import {
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
+import api from "../../api/axios";
 
 import { downloadDailyHistoryPdf } from "./dailyHistoryPdf";
 import "./DailyHistoryPage.css";
- import "./DailyHistoryRedesign.css";
-
-const API_URL = "http://localhost:5000/api/daily-history";
+import "./DailyHistoryRedesign.css";
 
 const HISTORY_FILTERS = [
   { id: "all", label: "All" },
@@ -379,6 +378,7 @@ function DailyHistoryPage() {
 
   // =========================================
   // GET DAILY HISTORY
+  // (shared axios instance handles base URL, token and cookies)
   // =========================================
 
   useEffect(() => {
@@ -387,24 +387,9 @@ function DailyHistoryPage() {
         setLoading(true);
         setError("");
 
-        const token = localStorage.getItem("accessToken");
+        const response = await api.get("/daily-history");
 
-        const response = await fetch(API_URL, {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token && { Authorization: `Bearer ${token}` }),
-          },
-          credentials: "include",
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-          throw new Error(result.message || "Failed to fetch daily history");
-        }
-
-        const histories = result.data || [];
+        const histories = response.data?.data || [];
 
         setDailyHistories(histories);
 
@@ -416,7 +401,11 @@ function DailyHistoryPage() {
       } catch (err) {
         console.error("Daily history fetch error:", err);
 
-        setError(err.message || "Failed to load daily history");
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to load daily history"
+        );
       } finally {
         setLoading(false);
       }
@@ -435,43 +424,24 @@ function DailyHistoryPage() {
         setModuleLoading(true);
         setModuleError("");
 
-        const token = localStorage.getItem("accessToken");
-        const headers = {
-          "Content-Type": "application/json",
-          ...(token && { Authorization: `Bearer ${token}` }),
-        };
-        const options = { headers, credentials: "include" };
-
         const [locationResponse, attendanceResponse, deliveryResponse] =
           await Promise.all([
-            fetch("http://localhost:5000/api/locations", options),
-            fetch("http://localhost:5000/api/employee-attendance", options),
-            fetch("http://localhost:5000/api/customer-delivery", options),
+            api.get("/locations"),
+            api.get("/employee-attendance"),
+            api.get("/customer-delivery"),
           ]);
 
-        const [locationResult, attendanceResult, deliveryResult] =
-          await Promise.all([
-            locationResponse.json(),
-            attendanceResponse.json(),
-            deliveryResponse.json(),
-          ]);
-
-        if (!locationResponse.ok) {
-          throw new Error(locationResult.message || "Failed to fetch locations");
-        }
-        if (!attendanceResponse.ok) {
-          throw new Error(attendanceResult.message || "Failed to fetch attendance");
-        }
-        if (!deliveryResponse.ok) {
-          throw new Error(deliveryResult.message || "Failed to fetch customer deliveries");
-        }
-
-        setLocations(locationResult.data || []);
-        setAttendanceWeeks(attendanceResult.data || []);
-        setCustomerDeliveries(deliveryResult.data || []);
+        setLocations(locationResponse.data?.data || []);
+        setAttendanceWeeks(attendanceResponse.data?.data || []);
+        setCustomerDeliveries(deliveryResponse.data?.data || []);
       } catch (err) {
         console.error("Daily history module fetch error:", err);
-        setModuleError(err.message || "Failed to load attendance and delivery history");
+
+        setModuleError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to load attendance and delivery history"
+        );
       } finally {
         setModuleLoading(false);
       }
