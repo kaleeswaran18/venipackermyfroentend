@@ -52,7 +52,7 @@ const compareCategoryNames = (a, b) => {
 // Example: CARRIER(6) -> 6, 1050(7) -> 7.
 // Number illadha product names last-la varum.
 const getProductNumber = (name) => {
-  const match = String(name || "").match(/\\((\\d+)\\)/);
+  const match = String(name || "").match(/\((\d+)\)/);
   return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
 };
 
@@ -65,9 +65,10 @@ const byProductName = (a, b) => {
 };
 
 const byCompanyThenProduct = (a, b) =>
+  byProductName(a, b) ||
   (a.productId?.companyName || "").localeCompare(
     b.productId?.companyName || ""
-  ) || byProductName(a, b);
+  );
 
 // items la irukkura oru value key (base / top / reaper) oda total
 const sumValue = (items, key) =>
@@ -1113,7 +1114,7 @@ function FinishedMaterialsoverallstock() {
                   <tr>
                     <th>S.No</th>
                     <th>Category</th>
-                    <th>Company Name 55</th>
+                    <th>Company Name</th>
                     <th>Product</th>
                     <th>Location</th>
                     <th>Values</th>
