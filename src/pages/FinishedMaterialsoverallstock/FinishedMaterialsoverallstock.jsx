@@ -29,9 +29,9 @@ const EMPTY_FILTERS = {
   locationId: "",
 };
 
-// MCity product ah nu check pannum (companyName la "mcity" irundha)
-const isMcity = (stock) =>
-  (stock.productId?.companyName || "").toLowerCase().includes("mcity");
+// Category name "M CITY" / "MCITY" ah nu check pannum (spaces ignore)
+const isMcityCategory = (name) =>
+  (name || "").toLowerCase().replace(/\s+/g, "").includes("mcity");
 
 const byProductName = (a, b) =>
   (a.productId?.name || "").localeCompare(b.productId?.name || "");
@@ -411,7 +411,7 @@ function FinishedMaterialsoverallstock() {
 
   // ==================================================
   // REPORT DATA (PDF + XLSX rendu ku common)
-  // location -> category -> (MCity products, Other products)
+  // location -> category -> products (M CITY category mudhala)
   // ==================================================
 
   const buildReportGroups = () => {
@@ -445,7 +445,11 @@ function FinishedMaterialsoverallstock() {
       .map((loc) => ({
         name: loc.name,
         categories: [...loc.categories.values()]
-          .sort((a, b) => a.name.localeCompare(b.name))
+          .sort((a, b) => {
+            const aM = isMcityCategory(a.name) ? 0 : 1;
+            const bM = isMcityCategory(b.name) ? 0 : 1;
+            return aM - bM || a.name.localeCompare(b.name);
+          })
           .map((cat) => ({
             name: cat.name,
             // base / top / reaper mathiri dynamic value keys
@@ -454,10 +458,7 @@ function FinishedMaterialsoverallstock() {
                 cat.items.flatMap((s) => Object.keys(s.values || {}))
               ),
             ],
-            mcityItems: cat.items.filter(isMcity).sort(byProductName),
-            otherItems: cat.items
-              .filter((s) => !isMcity(s))
-              .sort(byCompanyThenProduct),
+            items: [...cat.items].sort(byCompanyThenProduct),
           })),
       }));
   };
@@ -540,42 +541,15 @@ function FinishedMaterialsoverallstock() {
       cursorY += 16;
 
       loc.categories.forEach((cat) => {
-        const { valueKeys, mcityItems, otherItems } = cat;
-        const columnCount = 4 + valueKeys.length;
+        const { valueKeys, items } = cat;
 
-        const sectionRow = (label) => [
-          {
-            content: label,
-            colSpan: columnCount,
-            styles: {
-              fillColor: [219, 234, 254],
-              textColor: [30, 64, 175],
-              fontStyle: "bold",
-            },
-          },
-        ];
-
-        let serial = 0;
-
-        const toRow = (stock) => [
-          ++serial,
+        const body = items.map((stock, index) => [
+          index + 1,
           stock.productId?.companyName || "-",
           stock.productId?.name || "-",
           stock.locationId?.name || "-",
           ...valueKeys.map((key) => stock.values?.[key] ?? 0),
-        ];
-
-        const body = [];
-
-        if (mcityItems.length > 0) {
-          body.push(sectionRow("MCity Products"));
-          mcityItems.forEach((s) => body.push(toRow(s)));
-        }
-
-        if (otherItems.length > 0) {
-          body.push(sectionRow("Other Products"));
-          otherItems.forEach((s) => body.push(toRow(s)));
-        }
+        ]);
 
         ensureSpace(80);
 
@@ -686,28 +660,17 @@ function FinishedMaterialsoverallstock() {
             ...valueKeys.map((key) => key.toUpperCase()),
           ]);
 
-          let serial = 0;
-
-          const addSection = (label, items) => {
-            if (items.length === 0) return;
-
-            pushMerged(label);
-
-            items.forEach((stock) => {
-              rows.push([
-                ++serial,
-                stock.productId?.companyName || "-",
-                stock.productId?.name || "-",
-                stock.locationId?.name || "-",
-                ...valueKeys.map((key) =>
-                  cat.valueKeys.includes(key) ? stock.values?.[key] ?? 0 : ""
-                ),
-              ]);
-            });
-          };
-
-          addSection("MCity Products", cat.mcityItems);
-          addSection("Other Products", cat.otherItems);
+          cat.items.forEach((stock, index) => {
+            rows.push([
+              index + 1,
+              stock.productId?.companyName || "-",
+              stock.productId?.name || "-",
+              stock.locationId?.name || "-",
+              ...valueKeys.map((key) =>
+                cat.valueKeys.includes(key) ? stock.values?.[key] ?? 0 : ""
+              ),
+            ]);
+          });
 
           // categories nadula oru blank row
           rows.push([]);
