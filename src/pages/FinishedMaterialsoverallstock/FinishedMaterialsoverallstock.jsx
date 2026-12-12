@@ -33,6 +33,21 @@ const EMPTY_FILTERS = {
 const isMcityCategory = (name) =>
   (name || "").toLowerCase().replace(/\s+/g, "").includes("mcity");
 
+// Category name-la irukkura parentheses number-ah extract pannum.
+// Example: KAMAZ(1) -> 1, FEBI(4) -> 4.
+// Number illadha categories last-la varum.
+const getCategoryNumber = (name) => {
+  const match = String(name || "").match(/\((\d+)\)/);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+};
+
+const compareCategoryNames = (a, b) => {
+  const numberA = getCategoryNumber(a);
+  const numberB = getCategoryNumber(b);
+
+  return numberA - numberB || String(a || "").localeCompare(String(b || ""));
+};
+
 const byProductName = (a, b) =>
   (a.productId?.name || "").localeCompare(b.productId?.name || "");
 
@@ -402,6 +417,24 @@ function FinishedMaterialsoverallstock() {
     [stocks, filters]
   );
 
+  // Table, PDF, Excel moonrilum ore category-number order use pannuvom.
+  const sortedFilteredStocks = useMemo(
+    () =>
+      [...filteredStocks].sort((a, b) => {
+        const categoryCompare = compareCategoryNames(
+          a.categoryId?.name || "-",
+          b.categoryId?.name || "-"
+        );
+
+        return (
+          categoryCompare ||
+          (a.locationId?.name || "").localeCompare(b.locationId?.name || "") ||
+          byCompanyThenProduct(a, b)
+        );
+      }),
+    [filteredStocks]
+  );
+
   const handleFilterChange = (name, value) => {
     setFilters((prev) => ({
       ...prev,
@@ -421,7 +454,7 @@ function FinishedMaterialsoverallstock() {
   const buildReportGroups = () => {
     const byLocation = new Map();
 
-    filteredStocks.forEach((stock) => {
+    sortedFilteredStocks.forEach((stock) => {
       const locKey = getId(stock.locationId) || "none";
 
       if (!byLocation.has(locKey)) {
@@ -449,11 +482,7 @@ function FinishedMaterialsoverallstock() {
       .map((loc) => ({
         name: loc.name,
         categories: [...loc.categories.values()]
-          .sort((a, b) => {
-            const aM = isMcityCategory(a.name) ? 0 : 1;
-            const bM = isMcityCategory(b.name) ? 0 : 1;
-            return aM - bM || a.name.localeCompare(b.name);
-          })
+          .sort((a, b) => compareCategoryNames(a.name, b.name))
           .map((cat) => ({
             name: cat.name,
             // base / top / reaper mathiri dynamic value keys
@@ -1084,8 +1113,8 @@ function FinishedMaterialsoverallstock() {
                         Loading...
                       </td>
                     </tr>
-                  ) : filteredStocks.length > 0 ? (
-                    filteredStocks.map((stock, index) => (
+                  ) : sortedFilteredStocks.length > 0 ? (
+                    sortedFilteredStocks.map((stock, index) => (
                       <tr key={stock._id}>
                         <td>{index + 1}</td>
 
