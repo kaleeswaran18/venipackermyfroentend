@@ -4,7 +4,7 @@ import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import "./Companies.css";
-import "./Companies.supplier-tabs.css";
+
 
 const emptyForm = {
   companyName: "",
