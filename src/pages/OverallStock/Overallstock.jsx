@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarPlus } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
@@ -18,6 +18,10 @@ import "./CategoryStock.css";
 // local YYYY-MM-DD (toISOString use pannadheenga, adhu UTC date tharum)
 const getToday = () => new Date().toLocaleDateString("en-CA");
 
+// history.date -> local YYYY-MM-DD
+const toLocalDateString = (value) =>
+  new Date(value).toLocaleDateString("en-CA");
+
 // "/daily-history/today" returns ONE object (or null), not an array.
 // TodayActivitySection expects a list, so wrap the object.
 const getHistoryList = (response) => {
@@ -35,7 +39,7 @@ function OverallStock() {
   const [location, setLocation] = useState("");
   const [company, setCompany] = useState("");
 
-  // NEW: selected date
+  // selected date
   const [selectedDate, setSelectedDate] = useState(getToday());
 
   const [openingStocks, setOpeningStocks] = useState([]);
@@ -48,7 +52,8 @@ function OverallStock() {
   const [consumablesMaster, setConsumablesMaster] = useState([]);
 
   const [loading, setLoading] = useState(true);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  // true la start aagum, illati first load la button oru nimisham flash aagum
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [dataError, setDataError] = useState("");
 
@@ -85,7 +90,7 @@ function OverallStock() {
   const handleCreateDailyHistory = async () => {
     try {
       setCreating(true);
-    console.log("Creating history for:", selectedDate);
+      console.log("Creating history for:", selectedDate);
       await api.post("/daily-history", { date: selectedDate });
 
       // window.location.reload() use pannaa selectedDate reset aagidum,
@@ -175,6 +180,22 @@ function OverallStock() {
     loadInitialData();
   }, []);
 
+  // ========================================
+  // CREATE BUTTON VISIBILITY
+  // Selected date ku edhaavadhu oru history irundha pothum
+  // (location / category paakka vendaam)
+  // ========================================
+
+  const historyExistsForDate = useMemo(
+    () =>
+      dailyHistories.some(
+        (history) => toLocalDateString(history.date) === selectedDate
+      ),
+    [dailyHistories, selectedDate]
+  );
+
+  const showCreateButton = !historyLoading && !historyExistsForDate;
+
   const locationName =
     locations.find((item) => String(item._id) === String(location))?.name ||
     "-";
@@ -208,17 +229,19 @@ function OverallStock() {
             loading={loading}
           />
 
-          <div className="daily-history-bar">
-            <button
-              type="button"
-              className="create-daily-history-btn"
-              onClick={handleCreateDailyHistory}
-              disabled={creating || loading}
-            >
-              <CalendarPlus size={18} />
-              {creating ? "Creating..." : "Create Daily History"}
-            </button>
-          </div>
+          {showCreateButton && (
+            <div className="daily-history-bar">
+              <button
+                type="button"
+                className="create-daily-history-btn"
+                onClick={handleCreateDailyHistory}
+                disabled={creating || loading}
+              >
+                <CalendarPlus size={18} />
+                {creating ? "Creating..." : "Create Daily History"}
+              </button>
+            </div>
+          )}
 
           {dataError && <div className="overall-error">{dataError}</div>}
 
