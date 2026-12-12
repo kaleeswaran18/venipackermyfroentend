@@ -48,8 +48,21 @@ const compareCategoryNames = (a, b) => {
   return numberA - numberB || String(a || "").localeCompare(String(b || ""));
 };
 
-const byProductName = (a, b) =>
-  (a.productId?.name || "").localeCompare(b.productId?.name || "");
+// Product name-la irukkura bracket number base panni ascending sort.
+// Example: CARRIER(6) -> 6, 1050(7) -> 7.
+// Number illadha product names last-la varum.
+const getProductNumber = (name) => {
+  const match = String(name || "").match(/\\((\\d+)\\)/);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+};
+
+const byProductName = (a, b) => {
+  const nameA = a.productId?.name || "";
+  const nameB = b.productId?.name || "";
+  const numberCompare = getProductNumber(nameA) - getProductNumber(nameB);
+
+  return numberCompare || nameA.localeCompare(nameB);
+};
 
 const byCompanyThenProduct = (a, b) =>
   (a.productId?.companyName || "").localeCompare(
@@ -429,7 +442,10 @@ function FinishedMaterialsoverallstock() {
         return (
           categoryCompare ||
           (a.locationId?.name || "").localeCompare(b.locationId?.name || "") ||
-          byCompanyThenProduct(a, b)
+          byProductName(a, b) ||
+          (a.productId?.companyName || "").localeCompare(
+            b.productId?.companyName || ""
+          )
         );
       }),
     [filteredStocks]
