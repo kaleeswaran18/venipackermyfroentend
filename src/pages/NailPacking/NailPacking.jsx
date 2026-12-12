@@ -1,11 +1,15 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   Pencil,
   X,
   CheckCircle,
   AlertCircle,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 
 import api from "../../api/axios";
 
@@ -193,6 +197,145 @@ function NailPacking() {
 
   const getDateKey = (date) => {
     return new Date(date).toISOString().slice(0, 10);
+  };
+
+  // =====================================
+  // DOWNLOAD HELPERS (PDF / EXCEL)
+  // Exports the monthly report shown in the table
+  // =====================================
+
+  const getExportTitle = () => "Nail Packing Report";
+
+  const getExportInfoLines = () => [
+    `Month: ${monthOptions[month - 1]} ${year}`,
+    `Total Days: ${visibleEntries.length}`,
+    `Monthly Total: ${monthlyTotal}`,
+  ];
+
+  const getExportHeader = () => [
+    "Date",
+    ...(report?.products || []).map((product) => getProductName(product)),
+    "Day Wise Total",
+    "Remarks",
+  ];
+
+  const getExportRows = () =>
+    visibleEntries.map((entry) => [
+      formatDate(entry.date),
+      ...(report?.products || []).map((product) => {
+        const productId = getProductId(product);
+        const item = entry.products?.find(
+          (value) => getProductId(value) === productId
+        );
+        return Number(item?.quantity || 0);
+      }),
+      getDayTotal(entry),
+      entry.remarks || "-",
+    ]);
+
+  const getExportFooterRow = () => [
+    "Monthly Total",
+    ...(report?.products || []).map((product) =>
+      getMonthlyProductTotal(getProductId(product))
+    ),
+    monthlyTotal,
+    "-",
+  ];
+
+  const getExportFileName = (extension) =>
+    `nail-packing_${monthOptions[month - 1]}-${year}.${extension}`;
+
+  const handleDownloadPDF = () => {
+    if (visibleEntries.length === 0) {
+      showToast("error", "No Records", "There are no records to export.");
+      return;
+    }
+
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "pt",
+      format: "a4",
+    });
+
+    // Title
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text(getExportTitle(), 40, 40);
+
+    // Info lines
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+
+    const infoLines = getExportInfoLines();
+
+    infoLines.forEach((line, index) => {
+      doc.text(line, 40, 60 + index * 15);
+    });
+
+    autoTable(doc, {
+      startY: 60 + infoLines.length * 15 + 10,
+      head: [getExportHeader()],
+      body: getExportRows(),
+      foot: [getExportFooterRow()],
+      showFoot: "lastPage",
+      theme: "grid",
+      styles: { fontSize: 8, cellPadding: 4 },
+      headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+      footStyles: {
+        fillColor: [241, 245, 249],
+        textColor: 20,
+        fontStyle: "bold",
+      },
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.text(
+          `Page ${data.pageNumber}`,
+          doc.internal.pageSize.getWidth() - 70,
+          doc.internal.pageSize.getHeight() - 20
+        );
+      },
+    });
+
+    doc.save(getExportFileName("pdf"));
+  };
+
+  const handleDownloadExcel = () => {
+    if (visibleEntries.length === 0) {
+      showToast("error", "No Records", "There are no records to export.");
+      return;
+    }
+
+    const header = getExportHeader();
+
+    const sheetData = [
+      [getExportTitle()],
+      ...getExportInfoLines().map((line) => [line]),
+      [],
+      header,
+      ...getExportRows(),
+      getExportFooterRow(),
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    const productCount = report?.products?.length || 0;
+
+    worksheet["!cols"] = [
+      { wch: 16 },
+      ...Array.from({ length: productCount }, () => ({ wch: 14 })),
+      { wch: 16 },
+      { wch: 36 },
+    ];
+
+    worksheet["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Nail Packing");
+
+    XLSX.writeFile(workbook, getExportFileName("xlsx"));
   };
 
   // =====================================
@@ -449,6 +592,46 @@ function NailPacking() {
             <div>
               <h1>Nail Packing Report</h1>
               <p>Daily product packing report - Mahindra City</p>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+              }}
+            >
+              <button
+                type="button"
+                className="nail-packing-save-btn"
+                onClick={handleDownloadPDF}
+                disabled={loading || visibleEntries.length === 0}
+                title="Download PDF"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <Download size={18} />
+                Download PDF
+              </button>
+
+              <button
+                type="button"
+                className="nail-packing-save-btn"
+                onClick={handleDownloadExcel}
+                disabled={loading || visibleEntries.length === 0}
+                title="Download Excel"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <FileSpreadsheet size={18} />
+                Download Excel
+              </button>
             </div>
           </div>
 
