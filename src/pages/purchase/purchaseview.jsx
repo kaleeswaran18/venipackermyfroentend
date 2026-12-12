@@ -1017,6 +1017,38 @@ function PurchaseView() {
                         ? [purchase]
                         : [];
 
+                    // Parse saved Product / Transport / Loading-Unloading breakup from remarks.
+                    const readCharge = (label) => {
+                      const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                      const match = normalizedRemarks.match(
+                        new RegExp(
+                          `^${escapedLabel}:\\s*Amount\\s*₹?([\\d,]+(?:\\.\\d+)?)\\s*\\|\\s*Tax\\s*([\\d.]+)%\\s*₹?([\\d,]+(?:\\.\\d+)?)\\s*\\|\\s*Total\\s*₹?([\\d,]+(?:\\.\\d+)?)`,
+                          "im"
+                        )
+                      );
+                      if (!match) return null;
+                      const number = (value) => Number(String(value).replace(/,/g, "")) || 0;
+                      return {
+                        amount: number(match[1]),
+                        percent: number(match[2]),
+                        tax: number(match[3]),
+                        total: number(match[4]),
+                      };
+                    };
+
+                    const amountBreakup = [
+                      { label: "Product", data: readCharge("Product") },
+                      { label: "Transport", data: readCharge("Transport") },
+                      { label: "Loading/Unloading", data: readCharge("Loading/Unloading") },
+                    ].filter((row) => row.data);
+
+                    const overallMatch = normalizedRemarks.match(
+                      /^Overall:\\s*Amount\\s*₹?([\\d,]+(?:\\.\\d+)?)\\s*\\|\\s*Tax\\s*₹?([\\d,]+(?:\\.\\d+)?)\\s*\\|\\s*Full Amount\\s*₹?([\\d,]+(?:\\.\\d+)?)/im
+                    );
+                    const overallAmount = overallMatch
+                      ? Number(overallMatch[3].replace(/,/g, "")) || 0
+                      : Number(purchase.totalAmount || 0);
+
                     return (
                       <>
                         {otherLines.length > 0 && (
@@ -1096,6 +1128,39 @@ function PurchaseView() {
                                   })}
                                 </tbody>
                               </table>
+                            </div>
+                          </div>
+                        )}
+
+                        {amountBreakup.length > 0 && (
+                          <div className="pv-remarks-amount-group">
+                            <div className="pv-remarks-amount-head">
+                              <div className="pv-remarks-subtitle">Amount Breakup</div>
+                              <span className="pv-remarks-full-amount">
+                                Full Amount {formatMoney(overallAmount)}
+                              </span>
+                            </div>
+
+                            <div className="pv-remarks-amount-grid">
+                              {amountBreakup.map(({ label, data }) => (
+                                <article className="pv-remarks-amount-card" key={label}>
+                                  <h4>{label}</h4>
+                                  <div className="pv-remarks-amount-values">
+                                    <div>
+                                      <span>Amount</span>
+                                      <strong>{formatMoney(data.amount)}</strong>
+                                    </div>
+                                    <div>
+                                      <span>Tax ({data.percent}%)</span>
+                                      <strong>{formatMoney(data.tax)}</strong>
+                                    </div>
+                                  </div>
+                                  <div className="pv-remarks-amount-total">
+                                    <span>Total</span>
+                                    <strong>{formatMoney(data.total)}</strong>
+                                  </div>
+                                </article>
+                              ))}
                             </div>
                           </div>
                         )}
