@@ -9,7 +9,12 @@ import {
   Calendar,
   Gauge,
   History,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -683,6 +688,273 @@ function VehicleExpense() {
   };
 
   // ==========================================
+  // DOWNLOAD HELPERS (PDF / EXCEL)
+  // Exports the records currently shown in the
+  // table (search / date / status / vehicle filters)
+  // ==========================================
+
+  const getExportFilterLabels = () => {
+    const dateLabel =
+      startDate || endDate
+        ? `${startDate || "Start"} to ${endDate || "End"}`
+        : "All Dates";
+
+    return {
+      dateLabel,
+      statusLabel: statusFilter,
+      vehicleLabel: vehicleFilter,
+      searchLabel: search.trim() || "-",
+    };
+  };
+
+  const getRemarkText = (expense) => {
+    if (
+      !Array.isArray(expense.remarkDescription) ||
+      expense.remarkDescription.length === 0
+    ) {
+      return "-";
+    }
+
+    return expense.remarkDescription
+      .map(
+        (entry) =>
+          `${entry.description || "-"}: ${Number(
+            entry.amount || 0
+          ).toLocaleString("en-IN")}`
+      )
+      .join(", ");
+  };
+
+  const getExportTotals = () =>
+    filteredExpenses.reduce(
+      (result, expense) => {
+        result.totalKms += Number(expense.totalKms) || 0;
+        result.diesel += Number(expense.diesel) || 0;
+        result.otherAmount +=
+          Number(expense.otherAmount) || 0;
+
+        return result;
+      },
+      { totalKms: 0, diesel: 0, otherAmount: 0 }
+    );
+
+  // ==========================================
+  // DOWNLOAD PDF
+  // ==========================================
+
+  const handleDownloadPDF = () => {
+    if (filteredExpenses.length === 0) {
+      showToast("error", "No records to export.");
+      return;
+    }
+
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "pt",
+      format: "a4",
+    });
+
+    const { dateLabel, statusLabel, vehicleLabel, searchLabel } =
+      getExportFilterLabels();
+
+    // Title
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text("Vehicle Expense Report", 40, 40);
+
+    // Filter details
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Date: ${dateLabel}`, 40, 60);
+    doc.text(`Status: ${statusLabel}`, 40, 75);
+    doc.text(`Vehicle: ${vehicleLabel}`, 40, 90);
+    doc.text(`Search: ${searchLabel}`, 300, 60);
+    doc.text(
+      `Total Records: ${filteredExpenses.length}`,
+      300,
+      75
+    );
+
+    const rows = filteredExpenses.map((expense, index) => [
+      expense.serialNo ?? index + 1,
+      formatDate(expense.date),
+      expense.vehicle || "-",
+      expense.driver || "-",
+      expense.startKms ?? "-",
+      expense.endKms ?? "-",
+      expense.totalKms ?? "-",
+      Number(expense.diesel || 0).toLocaleString("en-IN"),
+      Number(expense.otherAmount || 0).toLocaleString("en-IN"),
+      expense.status || "-",
+      getRemarkText(expense),
+    ]);
+
+    const totals = getExportTotals();
+
+    autoTable(doc, {
+      startY: 105,
+      head: [
+        [
+          "S.No",
+          "Date & Time",
+          "Vehicle",
+          "Driver",
+          "Start KMs",
+          "End KMs",
+          "Total KMs",
+          "Diesel (Rs.)",
+          "Other (Rs.)",
+          "Status",
+          "Remark Description",
+        ],
+      ],
+      body: rows,
+      foot: [
+        [
+          "",
+          "Total",
+          "",
+          "",
+          "",
+          "",
+          totals.totalKms.toLocaleString("en-IN"),
+          totals.diesel.toLocaleString("en-IN"),
+          totals.otherAmount.toLocaleString("en-IN"),
+          "",
+          "",
+        ],
+      ],
+      theme: "grid",
+      styles: { fontSize: 8, cellPadding: 4 },
+      headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+      footStyles: {
+        fillColor: [241, 245, 249],
+        textColor: 20,
+        fontStyle: "bold",
+      },
+      columnStyles: {
+        10: { cellWidth: 130 },
+      },
+      showFoot: "lastPage",
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.text(
+          `Page ${data.pageNumber}`,
+          doc.internal.pageSize.getWidth() - 70,
+          doc.internal.pageSize.getHeight() - 20
+        );
+      },
+    });
+
+    const today = new Date().toISOString().split("T")[0];
+
+    doc.save(`vehicle-expense_${today}.pdf`);
+  };
+
+  // ==========================================
+  // DOWNLOAD EXCEL
+  // ==========================================
+
+  const handleDownloadExcel = () => {
+    if (filteredExpenses.length === 0) {
+      showToast("error", "No records to export.");
+      return;
+    }
+
+    const { dateLabel, statusLabel, vehicleLabel, searchLabel } =
+      getExportFilterLabels();
+
+    const header = [
+      "S.No",
+      "Date & Time",
+      "Vehicle",
+      "Driver",
+      "Start KMs",
+      "End KMs",
+      "Total KMs",
+      "Diesel (Rs.)",
+      "Other Amount (Rs.)",
+      "Status",
+      "Remark Description",
+    ];
+
+    const rows = filteredExpenses.map((expense, index) => [
+      expense.serialNo ?? index + 1,
+      formatDate(expense.date),
+      expense.vehicle || "-",
+      expense.driver || "-",
+      expense.startKms ?? "",
+      expense.endKms ?? "",
+      expense.totalKms ?? "",
+      Number(expense.diesel) || 0,
+      Number(expense.otherAmount) || 0,
+      expense.status || "-",
+      getRemarkText(expense),
+    ]);
+
+    const totals = getExportTotals();
+
+    const totalRow = [
+      "",
+      "Total",
+      "",
+      "",
+      "",
+      "",
+      totals.totalKms,
+      totals.diesel,
+      totals.otherAmount,
+      "",
+      "",
+    ];
+
+    const sheetData = [
+      ["Vehicle Expense Report"],
+      [`Date: ${dateLabel}`],
+      [`Status: ${statusLabel}`],
+      [`Vehicle: ${vehicleLabel}`],
+      [`Search: ${searchLabel}`],
+      [`Total Records: ${filteredExpenses.length}`],
+      [],
+      header,
+      ...rows,
+      totalRow,
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    worksheet["!cols"] = [
+      { wch: 7 },
+      { wch: 22 },
+      { wch: 16 },
+      { wch: 20 },
+      { wch: 11 },
+      { wch: 11 },
+      { wch: 11 },
+      { wch: 14 },
+      { wch: 20 },
+      { wch: 14 },
+      { wch: 40 },
+    ];
+
+    worksheet["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      "Vehicle Expense"
+    );
+
+    const today = new Date().toISOString().split("T")[0];
+
+    XLSX.writeFile(workbook, `vehicle-expense_${today}.xlsx`);
+  };
+
+  // ==========================================
   // CHANGE HISTORY HELPERS
   // ==========================================
 
@@ -800,16 +1072,54 @@ function VehicleExpense() {
               </p>
             </div>
 
-            <button
-              type="button"
-              className="add-vehicle-expense-btn"
-              onClick={handleAdd}
-              disabled={loading}
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+              }}
             >
-              <Plus size={18} />
+              <button
+                type="button"
+                className="add-vehicle-expense-btn"
+                onClick={handleDownloadPDF}
+                disabled={
+                  loading ||
+                  filteredExpenses.length === 0
+                }
+                title="Download PDF"
+              >
+                <Download size={18} />
 
-              Add Vehicle Expense
-            </button>
+                Download PDF
+              </button>
+
+              <button
+                type="button"
+                className="add-vehicle-expense-btn"
+                onClick={handleDownloadExcel}
+                disabled={
+                  loading ||
+                  filteredExpenses.length === 0
+                }
+                title="Download Excel"
+              >
+                <FileSpreadsheet size={18} />
+
+                Download Excel
+              </button>
+
+              <button
+                type="button"
+                className="add-vehicle-expense-btn"
+                onClick={handleAdd}
+                disabled={loading}
+              >
+                <Plus size={18} />
+
+                Add Vehicle Expense
+              </button>
+            </div>
 
           </div>
 
@@ -1792,13 +2102,13 @@ function VehicleExpense() {
                               : "—"}
                           </span>
                         </div>
-<div className="vehicle-expense-history-user">
-  Changed By:{" "}
-  <strong>
-    {getChangedByName(history.changedBy)}
-    {history.changedBy?.role && ` (${history.changedBy.role})`}
-  </strong>
-</div>
+                        <div className="vehicle-expense-history-user">
+                          Changed By:{" "}
+                          <strong>
+                            {getChangedByName(history.changedBy)}
+                            {history.changedBy?.role && ` (${history.changedBy.role})`}
+                          </strong>
+                        </div>
 
                         <div className="vehicle-expense-history-changes">
                           {history.changes?.map((change, changeIndex) => (
