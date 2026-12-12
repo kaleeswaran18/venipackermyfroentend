@@ -16,6 +16,7 @@ import {
   Check,
 } from "lucide-react";
 
+import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import PurchaseList from "./purchaselist";
@@ -516,18 +517,6 @@ function ChargeBlock({
    GET /api/suppliers/:id  => one supplier
 ========================================================= */
 
-const SUPPLIER_API = "/api/suppliers";
-
-const fetchSupplierData = async (url) => {
-  const token = localStorage.getItem("token");
-  const response = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    credentials: "include",
-  });
-  if (!response.ok) throw new Error(`Supplier API failed (${response.status})`);
-  return response.json();
-};
-
 const getSupplierName = (supplier) =>
   supplier?.name || supplier?.supplierName || "";
 
@@ -1021,8 +1010,9 @@ function NewPurchase() {
   const latestSupplierRef = useRef("");
 
   useEffect(() => {
-    fetchSupplierData(SUPPLIER_API)
-      .then((result) => {
+    api
+      .get("/suppliers")
+      .then(({ data: result }) => {
         const list = Array.isArray(result) ? result : result.data || result.suppliers;
         if (!Array.isArray(list)) throw new Error("Unexpected supplier list response");
         setSuppliers(list);
@@ -1054,7 +1044,7 @@ function NewPurchase() {
     if (!listed) return;
 
     try {
-      const result = await fetchSupplierData(`${SUPPLIER_API}/${nextId}`);
+      const { data: result } = await api.get(`/suppliers/${nextId}`);
       if (latestSupplierRef.current !== nextId) return; // another one was picked
       const supplier = result.data || result.supplier || result;
       setSupplierField(
