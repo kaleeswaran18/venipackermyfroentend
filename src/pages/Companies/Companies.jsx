@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, X, CheckCircle, AlertCircle, Building2, Truck } from "lucide-react";
+import {
+  Plus, Pencil, Trash2, X, CheckCircle, AlertCircle, Building2, Truck,
+  Download, FileSpreadsheet,
+} from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 import api from "../../api/axios";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -73,6 +79,166 @@ function Companies() {
     getSuppliers();
   }, []);
 
+  // =====================================
+  // DOWNLOAD HELPERS (PDF / EXCEL)
+  // Exports the records of the active tab
+  // (Company or Supplier)
+  // =====================================
+
+  const isCompanyTab = activeTab === "company";
+  const exportRecords = isCompanyTab ? companies : suppliers;
+  const exportLoading = isCompanyTab ? loading : supplierLoading;
+
+  const getExportTitle = () =>
+    isCompanyTab ? "Company List Report" : "Supplier List Report";
+
+  const getExportInfoLines = () => {
+    const activeCount = exportRecords.filter((item) => item.isActive !== false).length;
+    return [
+      `Generated On: ${new Date().toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      })}`,
+      `Total Records: ${exportRecords.length}`,
+      `Active: ${activeCount}   Inactive: ${exportRecords.length - activeCount}`,
+    ];
+  };
+
+  const getExportHeader = () =>
+    isCompanyTab
+      ? [
+          "S.No",
+          "Company Name",
+          "Contact Person",
+          "Phone",
+          "Email",
+          "GST Number",
+          "Address",
+          "Remarks",
+          "Status",
+        ]
+      : ["S.No", "Supplier Name", "Phone Number", "Address", "Status"];
+
+  const getExportRows = () =>
+    exportRecords.map((item, index) =>
+      isCompanyTab
+        ? [
+            index + 1,
+            item.companyName || "-",
+            item.contactPerson || "-",
+            item.phone || "-",
+            item.email || "-",
+            item.gstNumber || "-",
+            item.address || "-",
+            item.remarks || "-",
+            item.isActive ? "Active" : "Inactive",
+          ]
+        : [
+            index + 1,
+            item.supplierName || "-",
+            item.phoneNumber || "-",
+            item.address || "-",
+            item.isActive ? "Active" : "Inactive",
+          ]
+    );
+
+  const getExportFileName = (extension) => {
+    const stamp = new Date().toISOString().split("T")[0];
+    return `${isCompanyTab ? "companies" : "suppliers"}_${stamp}.${extension}`;
+  };
+
+  const handleDownloadPDF = () => {
+    if (exportRecords.length === 0) {
+      showToast("error", "No Records", "There are no records to export.");
+      return;
+    }
+
+    const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+
+    // Title
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text(getExportTitle(), 40, 40);
+
+    // Info lines
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    const infoLines = getExportInfoLines();
+    infoLines.forEach((line, index) => {
+      doc.text(line, 40, 60 + index * 15);
+    });
+
+    autoTable(doc, {
+      startY: 60 + infoLines.length * 15 + 10,
+      head: [getExportHeader()],
+      body: getExportRows(),
+      theme: "grid",
+      styles: { fontSize: 9, cellPadding: 5 },
+      headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.text(
+          `Page ${data.pageNumber}`,
+          doc.internal.pageSize.getWidth() - 70,
+          doc.internal.pageSize.getHeight() - 20
+        );
+      },
+    });
+
+    doc.save(getExportFileName("pdf"));
+  };
+
+  const handleDownloadExcel = () => {
+    if (exportRecords.length === 0) {
+      showToast("error", "No Records", "There are no records to export.");
+      return;
+    }
+
+    const header = getExportHeader();
+
+    const sheetData = [
+      [getExportTitle()],
+      ...getExportInfoLines().map((line) => [line]),
+      [],
+      header,
+      ...getExportRows(),
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    worksheet["!cols"] = isCompanyTab
+      ? [
+          { wch: 7 },
+          { wch: 28 },
+          { wch: 22 },
+          { wch: 16 },
+          { wch: 28 },
+          { wch: 20 },
+          { wch: 36 },
+          { wch: 30 },
+          { wch: 12 },
+        ]
+      : [{ wch: 7 }, { wch: 28 }, { wch: 18 }, { wch: 40 }, { wch: 12 }];
+
+    worksheet["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      isCompanyTab ? "Companies" : "Suppliers"
+    );
+
+    XLSX.writeFile(workbook, getExportFileName("xlsx"));
+  };
+
+  // =====================================
+  // SUPPLIER HANDLERS
+  // =====================================
+
   const handleSupplierChange = (event) => {
     const { name, value } = event.target;
     setSupplierForm((current) => ({ ...current, [name]: value }));
@@ -138,6 +304,10 @@ function Companies() {
       showToast("error", "Action Failed", error.response?.data?.message || "Failed to deactivate supplier.");
     }
   };
+
+  // =====================================
+  // COMPANY HANDLERS
+  // =====================================
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -260,9 +430,29 @@ function Companies() {
               <h1>Company & Supplier Management</h1>
               <p>Manage company details and supplier information.</p>
             </div>
-            <button type="button" className="add-company-btn" onClick={handleAddCompany}>
-              <Plus size={18} /> Add Company
-            </button>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="add-company-btn"
+                onClick={handleDownloadPDF}
+                disabled={exportLoading || exportRecords.length === 0}
+                title="Download PDF"
+              >
+                <Download size={18} /> Download PDF
+              </button>
+              <button
+                type="button"
+                className="add-company-btn"
+                onClick={handleDownloadExcel}
+                disabled={exportLoading || exportRecords.length === 0}
+                title="Download Excel"
+              >
+                <FileSpreadsheet size={18} /> Download Excel
+              </button>
+              <button type="button" className="add-company-btn" onClick={handleAddCompany}>
+                <Plus size={18} /> Add Company
+              </button>
+            </div>
           </div>
 
           <div className="company-tabs" role="tablist" aria-label="Company and supplier tabs">
