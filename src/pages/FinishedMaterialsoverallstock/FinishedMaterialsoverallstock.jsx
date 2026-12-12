@@ -1113,7 +1113,7 @@ function FinishedMaterialsoverallstock() {
                   <tr>
                     <th>S.No</th>
                     <th>Category</th>
-                    <th>Company Name</th>
+                    <th>Company Name 55</th>
                     <th>Product</th>
                     <th>Location</th>
                     <th>Values</th>
