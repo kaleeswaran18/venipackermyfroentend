@@ -1242,3 +1242,21 @@
     max-width: none;
   }
 }
+/* =========================
+   ORDER EXCEL DOWNLOAD BUTTON
+========================= */
+
+.order-actions .edit-order-btn[title="Download Excel"] {
+  color: #15803d;
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.order-actions .edit-order-btn[title="Download Excel"]:hover {
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+.order-actions .edit-order-btn[title="Download Excel"]:active {
+  background: #bbf7d0;
+}

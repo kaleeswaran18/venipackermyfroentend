@@ -1149,3 +1149,20 @@
     padding: 18px;
   }
 }
+/* =========================
+   EXCEL DOWNLOAD BUTTON
+========================= */
+
+.add-enquiry-btn.enquiry-xlsx-btn {
+  background: #16a34a;
+}
+
+.add-enquiry-btn.enquiry-xlsx-btn:hover:not(:disabled) {
+  background: #15803d;
+  opacity: 1;
+}
+
+.add-enquiry-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

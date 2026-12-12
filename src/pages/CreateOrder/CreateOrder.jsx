@@ -16,7 +16,9 @@ import {
   CheckCircle,
   AlertCircle,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -1262,6 +1264,175 @@ function CreateOrder() {
       console.error("Order PDF error:", error);
 
       showToast("error", "Failed to generate the PDF.");
+    }
+  };
+
+  // DOWNLOAD ORDER EXCEL
+  // Sheet 1: order summary | Sheet 2: products | Sheet 3: payments
+  const handleDownloadOrderExcel = (order) => {
+    try {
+      const companyName =
+        order.companyId && typeof order.companyId === "object"
+          ? order.companyId.companyName || "-"
+          : order.companyName || "-";
+
+      const assignedLocationName =
+        order.assignedLocation?.name || order.assignedLocation || "-";
+
+      const totalAmountValue = Number(order.totalAmount || 0);
+      const paidAmountValue = getAlreadyPaidAmount(order);
+      const pendingAmountValue = getPendingAmount(order);
+
+      const paymentStatusValue =
+        Array.isArray(order.paymentHistory) && order.paymentHistory.length > 0
+          ? paidAmountValue >= totalAmountValue && totalAmountValue > 0
+            ? "Fully Received"
+            : paidAmountValue > 0
+              ? "Partially Received"
+              : "Not Received"
+          : order.paymentStatus || "Not Received";
+
+      // ---------- SHEET 1 : ORDER SUMMARY ----------
+
+      const summaryData = [
+        ["Order Details"],
+        [],
+        ["Order No", order.orderNo || "-"],
+        ["Source", order.source || "-"],
+        ["Enquiry No", order.enquiryNo || "-"],
+        ["Customer Name", order.customerName || "-"],
+        ["Company", companyName],
+        ["Phone", order.phone || "-"],
+        ["Platform", order.platform || "-"],
+        ["Customer Location", order.customerLocation || "-"],
+        ["Original Requirement", order.originalRequirement || "-"],
+        ["Additional Details", order.additionalDetails || "-"],
+        ["Delivery Address", order.deliveryAddress || "-"],
+        ["Assigned Location", assignedLocationName],
+        ["Start Date", formatDate(order.startDate)],
+        ["End Date", formatDate(order.endDate)],
+        ["Delivery Status", getDeliveryStatus(order)],
+        ["Remarks", order.remarks || "-"],
+        [],
+        ["Sub Total (Rs.)", Number(order.subTotal || 0)],
+        ["Tax (%)", Number(order.taxPercentage || 0)],
+        ["Tax Amount (Rs.)", getOrderTax(order)],
+        ["Total Amount (Rs.)", totalAmountValue],
+        ["Already Paid (Rs.)", paidAmountValue],
+        ["Pending Amount (Rs.)", pendingAmountValue],
+        ["Payment Status", paymentStatusValue],
+      ];
+
+      const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
+
+      summarySheet["!cols"] = [{ wch: 24 }, { wch: 50 }];
+      summarySheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
+
+      // ---------- SHEET 2 : PRODUCTS ----------
+
+      const productHeader = [
+        "S.No",
+        "Finished Material",
+        "Product",
+        "Size",
+        "Fields (Quantity)",
+        "Amount (Rs.)",
+      ];
+
+      const productRows = (order.products || []).map((product, index) => [
+        index + 1,
+        product.finishedMaterialCategoryName ||
+          product.finishedMaterialCategoryId?.name ||
+          "-",
+        product.productName || product.productId?.name || "-",
+        product.size || "-",
+        (product.fields || []).length > 0
+          ? product.fields
+              .map(
+                (field) =>
+                  `${field.fieldName || field.fieldId?.label || "-"}: ${
+                    field.requestedQuantity ?? 0
+                  }`
+              )
+              .join(", ")
+          : "-",
+        Number(product.amount ?? product.ratePerPiece ?? 0),
+      ]);
+
+      const productsSheet = XLSX.utils.aoa_to_sheet([
+        productHeader,
+        ...productRows,
+        [],
+        ["", "", "", "", "Sub Total (Rs.)", Number(order.subTotal || 0)],
+        ["", "", "", "", "Tax Amount (Rs.)", getOrderTax(order)],
+        ["", "", "", "", "Total Amount (Rs.)", totalAmountValue],
+      ]);
+
+      productsSheet["!cols"] = [
+        { wch: 7 },
+        { wch: 24 },
+        { wch: 24 },
+        { wch: 16 },
+        { wch: 45 },
+        { wch: 18 },
+      ];
+
+      // ---------- SHEET 3 : PAYMENTS ----------
+
+      const paymentHeader = [
+        "S.No",
+        "Payment Date",
+        "Amount (Rs.)",
+        "Mode",
+        "Reference No",
+        "Remarks",
+      ];
+
+      const paymentRows = (
+        Array.isArray(order.paymentHistory) ? order.paymentHistory : []
+      ).map((payment, index) => [
+        index + 1,
+        formatDate(payment.paymentDate),
+        Number(payment.paymentAmount || 0),
+        payment.paymentMode || "-",
+        payment.referenceNumber || "-",
+        payment.remarks || "-",
+      ]);
+
+      const paymentsSheet = XLSX.utils.aoa_to_sheet([
+        paymentHeader,
+        ...paymentRows,
+        [],
+        ["", "Total Paid (Rs.)", paidAmountValue],
+      ]);
+
+      paymentsSheet["!cols"] = [
+        { wch: 7 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 22 },
+        { wch: 36 },
+      ];
+
+      // ---------- WORKBOOK ----------
+
+      const workbook = XLSX.utils.book_new();
+
+      XLSX.utils.book_append_sheet(workbook, summarySheet, "Order Summary");
+      XLSX.utils.book_append_sheet(workbook, productsSheet, "Products");
+      XLSX.utils.book_append_sheet(workbook, paymentsSheet, "Payments");
+
+      const safeOrderNo = String(order.orderNo || "order").replace(
+        /[^a-zA-Z0-9_-]/g,
+        "_"
+      );
+
+      XLSX.writeFile(workbook, `${safeOrderNo}.xlsx`);
+    } catch (error) {
+      console.error("Order Excel error:", error);
+
+      showToast("error", "Failed to generate the Excel file.");
     }
   };
 
@@ -2749,6 +2920,16 @@ function CreateOrder() {
                               style={{ color: "#16a34a" }}
                             >
                               <Download size={16} />
+                            </button>
+
+                            <button
+                              type="button"
+                              className="edit-order-btn"
+                              title="Download Excel"
+                              onClick={() => handleDownloadOrderExcel(order)}
+                              style={{ color: "#15803d" }}
+                            >
+                              <FileSpreadsheet size={16} />
                             </button>
 
                             <button

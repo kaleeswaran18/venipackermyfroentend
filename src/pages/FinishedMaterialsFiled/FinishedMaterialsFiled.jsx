@@ -6,7 +6,12 @@ import {
   X,
   CheckCircle,
   AlertCircle,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 
 import api from "../../api/axios";
 
@@ -641,6 +646,212 @@ function FinishedMaterialsFiled() {
     );
   };
 
+  // =========================
+  // EXPORT HELPERS (PDF / EXCEL)
+  // =========================
+
+  const getTodayKey = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
+  const getAmountFilterLabel = () => {
+    if (amountCategoryFilter === "all") return "All Categories";
+
+    return (
+      amountTableCategoryOptions.find(
+        (category) => category.id === String(amountCategoryFilter)
+      )?.name || "-"
+    );
+  };
+
+  // ---------- AMOUNT DETAILS ----------
+
+  const handleDownloadAmountPDF = () => {
+    if (filteredAmounts.length === 0) {
+      alert("No records to export.");
+      return;
+    }
+
+    const doc = new jsPDF({
+      orientation: "portrait",
+      unit: "pt",
+      format: "a4",
+    });
+
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text("Amount Details Report", 40, 40);
+
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Category: ${getAmountFilterLabel()}`, 40, 60);
+    doc.text(`Total Records: ${filteredAmounts.length}`, 40, 75);
+    doc.text(`Date: ${getTodayKey()}`, 40, 90);
+
+    const rows = filteredAmounts.map((item, index) => [
+      index + 1,
+      getAmountCategoryName(item),
+      getAmountFieldName(item),
+      getAmountValue(item.amount),
+    ]);
+
+    autoTable(doc, {
+      startY: 105,
+      head: [["S.No", "Category", "Field Name", "Amount (Rs.)"]],
+      body: rows,
+      theme: "grid",
+      styles: { fontSize: 9, cellPadding: 5 },
+      headStyles: { fillColor: [23, 23, 23], textColor: 255 },
+      columnStyles: {
+        0: { cellWidth: 45 },
+        3: { halign: "right" },
+      },
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.text(
+          `Page ${data.pageNumber}`,
+          doc.internal.pageSize.getWidth() - 70,
+          doc.internal.pageSize.getHeight() - 20
+        );
+      },
+    });
+
+    doc.save(`amount-details_${getTodayKey()}.pdf`);
+  };
+
+  const handleDownloadAmountExcel = () => {
+    if (filteredAmounts.length === 0) {
+      alert("No records to export.");
+      return;
+    }
+
+    const header = ["S.No", "Category", "Field Name", "Amount (Rs.)"];
+
+    const rows = filteredAmounts.map((item, index) => {
+      const rawAmount = getAmountValue(item.amount);
+      const numericAmount = Number(rawAmount);
+
+      return [
+        index + 1,
+        getAmountCategoryName(item),
+        getAmountFieldName(item),
+        rawAmount !== "" && Number.isFinite(numericAmount)
+          ? numericAmount
+          : rawAmount,
+      ];
+    });
+
+    const sheetData = [
+      ["Amount Details Report"],
+      [`Category: ${getAmountFilterLabel()}`],
+      [`Total Records: ${filteredAmounts.length}`],
+      [`Date: ${getTodayKey()}`],
+      [],
+      header,
+      ...rows,
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    worksheet["!cols"] = [{ wch: 8 }, { wch: 28 }, { wch: 28 }, { wch: 16 }];
+    worksheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } }];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Amount Details");
+
+    XLSX.writeFile(workbook, `amount-details_${getTodayKey()}.xlsx`);
+  };
+
+  // ---------- FINISHED MATERIALS FIELDS ----------
+
+  const handleDownloadFieldsPDF = () => {
+    if (categoryFields.length === 0) {
+      alert("No records to export.");
+      return;
+    }
+
+    const doc = new jsPDF({
+      orientation: "portrait",
+      unit: "pt",
+      format: "a4",
+    });
+
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text("Finished Materials Field Report", 40, 40);
+
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Total Fields: ${categoryFields.length}`, 40, 60);
+    doc.text(`Date: ${getTodayKey()}`, 40, 75);
+
+    const rows = categoryFields.map((item, index) => [
+      index + 1,
+      getCategoryName(item),
+      item.key || item.fieldName || "-",
+    ]);
+
+    autoTable(doc, {
+      startY: 90,
+      head: [["S.No", "Category", "Field Name"]],
+      body: rows,
+      theme: "grid",
+      styles: { fontSize: 9, cellPadding: 5 },
+      headStyles: { fillColor: [23, 23, 23], textColor: 255 },
+      columnStyles: {
+        0: { cellWidth: 45 },
+      },
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.text(
+          `Page ${data.pageNumber}`,
+          doc.internal.pageSize.getWidth() - 70,
+          doc.internal.pageSize.getHeight() - 20
+        );
+      },
+    });
+
+    doc.save(`finished-materials-fields_${getTodayKey()}.pdf`);
+  };
+
+  const handleDownloadFieldsExcel = () => {
+    if (categoryFields.length === 0) {
+      alert("No records to export.");
+      return;
+    }
+
+    const header = ["S.No", "Category", "Field Name"];
+
+    const rows = categoryFields.map((item, index) => [
+      index + 1,
+      getCategoryName(item),
+      item.key || item.fieldName || "-",
+    ]);
+
+    const sheetData = [
+      ["Finished Materials Field Report"],
+      [`Total Fields: ${categoryFields.length}`],
+      [`Date: ${getTodayKey()}`],
+      [],
+      header,
+      ...rows,
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+    worksheet["!cols"] = [{ wch: 8 }, { wch: 28 }, { wch: 28 }];
+    worksheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Category Fields");
+
+    XLSX.writeFile(workbook, `finished-materials-fields_${getTodayKey()}.xlsx`);
+  };
+
   return (
     <div className="finished-materials-layout">
       {toast.show && (
@@ -878,20 +1089,44 @@ function FinishedMaterialsFiled() {
                   <span>{filteredAmounts.length} amounts</span>
                 </div>
 
-                <div className="form-group" style={{ minWidth: "220px", marginBottom: 0 }}>
-                  <label htmlFor="amount-category-filter">Filter by Category</label>
-                  <select
-                    id="amount-category-filter"
-                    value={amountCategoryFilter}
-                    onChange={(e) => setAmountCategoryFilter(e.target.value)}
+                <div className="export-header-actions">
+                  <div className="form-group" style={{ minWidth: "220px", marginBottom: 0 }}>
+                    <label htmlFor="amount-category-filter">Filter by Category</label>
+                    <select
+                      id="amount-category-filter"
+                      value={amountCategoryFilter}
+                      onChange={(e) => setAmountCategoryFilter(e.target.value)}
+                    >
+                      <option value="all">All Categories</option>
+                      {amountTableCategoryOptions.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="export-pdf-btn"
+                    onClick={handleDownloadAmountPDF}
+                    title="Download PDF"
+                    disabled={loading || filteredAmounts.length === 0}
                   >
-                    <option value="all">All Categories</option>
-                    {amountTableCategoryOptions.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
+                    <Download size={17} />
+                    PDF
+                  </button>
+
+                  <button
+                    type="button"
+                    className="export-xlsx-btn"
+                    onClick={handleDownloadAmountExcel}
+                    title="Download Excel"
+                    disabled={loading || filteredAmounts.length === 0}
+                  >
+                    <FileSpreadsheet size={17} />
+                    Excel
+                  </button>
                 </div>
               </div>
 
@@ -1041,6 +1276,30 @@ function FinishedMaterialsFiled() {
                 <span>
                   {categoryFields.length} fields
                 </span>
+              </div>
+
+              <div className="export-header-actions">
+                <button
+                  type="button"
+                  className="export-pdf-btn"
+                  onClick={handleDownloadFieldsPDF}
+                  title="Download PDF"
+                  disabled={loading || categoryFields.length === 0}
+                >
+                  <Download size={17} />
+                  PDF
+                </button>
+
+                <button
+                  type="button"
+                  className="export-xlsx-btn"
+                  onClick={handleDownloadFieldsExcel}
+                  title="Download Excel"
+                  disabled={loading || categoryFields.length === 0}
+                >
+                  <FileSpreadsheet size={17} />
+                  Excel
+                </button>
               </div>
             </div>
 

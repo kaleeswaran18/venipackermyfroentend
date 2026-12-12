@@ -11,7 +11,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -226,6 +228,105 @@ function Enquiry() {
     } catch (error) {
       console.error("Enquiry PDF error:", error);
       setToast({ type: "error", message: "Failed to download PDF." });
+    }
+  };
+
+  // ==========================================
+  // DOWNLOAD EXCEL (FILTERED DATA)
+  // ==========================================
+
+  const handleDownloadExcel = () => {
+    if (startDate && endDate && startDate > endDate) {
+      setToast({
+        type: "error",
+        message: "Ending date must be after starting date.",
+      });
+      return;
+    }
+
+    if (filteredEnquiries.length === 0) {
+      setToast({
+        type: "error",
+        message: "No enquiries to download.",
+      });
+      return;
+    }
+
+    try {
+      const dateLabel =
+        startDate || endDate
+          ? `${startDate ? formatDisplayDate(startDate) : "Start"} - ${
+              endDate ? formatDisplayDate(endDate) : "Present"
+            }`
+          : "All Dates";
+
+      const header = [
+        "S.No",
+        "Enquiry No",
+        "Date",
+        "Customer",
+        "Company",
+        "Phone",
+        "Platform",
+        "Location",
+        "Requirement",
+        "Details",
+        "Status",
+      ];
+
+      const rows = filteredEnquiries.map((item, index) => [
+        index + 1,
+        item.id,
+        formatDisplayDate(item.date),
+        item.customer,
+        item.companyName || "-",
+        item.phone,
+        item.platform,
+        item.location,
+        item.requirement,
+        item.details || "-",
+        item.status,
+      ]);
+
+      const sheetData = [
+        ["Enquiry Report"],
+        [`Date: ${dateLabel}`],
+        [`Status: ${status}`],
+        [`Platform: ${platform}`],
+        [`Search: ${search.trim() || "-"}`],
+        [`Total Enquiries: ${filteredEnquiries.length}`],
+        [],
+        header,
+        ...rows,
+      ];
+
+      const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+      worksheet["!cols"] = [
+        { wch: 7 },
+        { wch: 16 },
+        { wch: 14 },
+        { wch: 24 },
+        { wch: 26 },
+        { wch: 16 },
+        { wch: 14 },
+        { wch: 22 },
+        { wch: 40 },
+        { wch: 40 },
+        { wch: 20 },
+      ];
+
+      worksheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 10 } }];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Enquiries");
+
+      const today = new Date().toISOString().split("T")[0];
+
+      XLSX.writeFile(workbook, `enquiries_${today}.xlsx`);
+    } catch (error) {
+      console.error("Enquiry Excel error:", error);
+      setToast({ type: "error", message: "Failed to download Excel." });
     }
   };
 
@@ -821,16 +922,34 @@ function Enquiry() {
                 Clear Dates
               </button>
 
-              <button
-                type="button"
-                className="add-enquiry-btn"
-                onClick={handleDownloadPdf}
-                disabled={loading}
-                style={{ marginLeft: "auto" }}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  marginLeft: "auto",
+                }}
               >
-                <Download size={18} />
-                Download PDF
-              </button>
+                <button
+                  type="button"
+                  className="add-enquiry-btn"
+                  onClick={handleDownloadPdf}
+                  disabled={loading}
+                >
+                  <Download size={18} />
+                  Download PDF
+                </button>
+
+                <button
+                  type="button"
+                  className="add-enquiry-btn enquiry-xlsx-btn"
+                  onClick={handleDownloadExcel}
+                  disabled={loading}
+                >
+                  <FileSpreadsheet size={18} />
+                  Download Excel
+                </button>
+              </div>
             </div>
 
             {/* TABLE HEADER */}

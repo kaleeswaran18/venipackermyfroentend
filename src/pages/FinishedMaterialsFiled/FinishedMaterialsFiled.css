@@ -621,3 +621,65 @@
     white-space: nowrap;
   }
 }
+/* =========================
+   EXPORT BUTTONS (PDF / EXCEL)
+========================= */
+
+.export-header-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.export-pdf-btn,
+.export-xlsx-btn {
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 7px;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: 0.2s ease;
+}
+
+.export-pdf-btn {
+  background: #2563eb;
+}
+
+.export-pdf-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.export-xlsx-btn {
+  background: #16a34a;
+}
+
+.export-xlsx-btn:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.export-pdf-btn:disabled,
+.export-xlsx-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 700px) {
+  .export-header-actions {
+    width: 100%;
+  }
+
+  .export-pdf-btn,
+  .export-xlsx-btn {
+    flex: 1;
+  }
+}

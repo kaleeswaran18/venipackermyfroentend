@@ -1550,6 +1550,11 @@
     flex: 1;
   }
 }
+
+/* =========================================================
+   DOWNLOAD PDF BUTTON
+========================================================= */
+
 .salary-pdf-btn {
   display: inline-flex;
   align-items: center;
@@ -1565,6 +1570,34 @@
 }
 
 .salary-pdf-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   DOWNLOAD EXCEL BUTTON
+========================================================= */
+
+.salary-xlsx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 10px;
+  background: #16a34a;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.salary-xlsx-btn:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.salary-xlsx-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
