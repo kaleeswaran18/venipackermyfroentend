@@ -1116,6 +1116,8 @@ function NewPurchase() {
                         <select name="unit" value={form.unit} onChange={handleChange}>
                           <option value="kg">Kilogram (kg)</option>
                           <option value="pcs">Pieces (pcs)</option>
+                          <option value="pkt">Packet (pkt)</option>
+                          <option value="roll">Roll (roll)</option>
                         </select>
                       </Field>
                     </>
