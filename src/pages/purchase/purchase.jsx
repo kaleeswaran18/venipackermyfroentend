@@ -398,11 +398,117 @@ const getPiecesTotals = (pieceList = []) =>
   );
 
 /* =========================================================
-   TAX CALCULATION
+   TAX + AMOUNT BREAKUP
+   Backend fields are unchanged:
+     amount    = product + transport + loading/unloading
+     taxAmount = all three tax amounts
+     remarks   = stock details + amount breakup + additional remarks
+   On edit, the breakup is read back from remarks.
 ========================================================= */
 
+const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
 const calcTax = (amount, percent) =>
-  ((Number(amount) || 0) * (Number(percent) || 0)) / 100;
+  round2(((Number(amount) || 0) * (Number(percent) || 0)) / 100);
+
+const getCharge = (amount, percent) => {
+  const base = round2(amount);
+  const tax = calcTax(base, percent);
+  return { amount: base, percent: Number(percent) || 0, tax, total: round2(base + tax) };
+};
+
+const sumCharges = (charges) => ({
+  amount: round2(charges.reduce((sum, charge) => sum + charge.amount, 0)),
+  tax: round2(charges.reduce((sum, charge) => sum + charge.tax, 0)),
+  total: round2(charges.reduce((sum, charge) => sum + charge.total, 0)),
+});
+
+const chargeLine = (label, charge) =>
+  `${label}: Amount ₹${charge.amount.toFixed(2)} | Tax ${charge.percent}% ₹${charge.tax.toFixed(2)} | Total ₹${charge.total.toFixed(2)}`;
+
+const readChargeLine = (remarks, label) => {
+  const breakup = remarks.split("Additional Remarks:")[0];
+  const match = breakup.match(
+    new RegExp(`^${label}: Amount ₹([\\d.]+) \\| Tax ([\\d.]+)%`, "m")
+  );
+  return match ? { amount: Number(match[1]), percent: Number(match[2]) } : null;
+};
+
+const asInput = (value) => (value ? String(value) : "");
+
+/* =========================================================
+   AMOUNT BLOCK (one heading + 4 fields)
+========================================================= */
+
+const AMOUNT_HEADING_STYLE = { margin: "0 0 12px", fontSize: 15 };
+
+function ChargeBlock({
+  title,
+  amountLabel,
+  taxLabel,
+  totalLabel,
+  amount,
+  percent,
+  charge,
+  onAmountChange,
+  onPercentChange,
+}) {
+  const autoAmount = !onAmountChange;
+
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <h3 style={AMOUNT_HEADING_STYLE}>{title}</h3>
+
+      <div className="purchase-grid purchase-grid-2">
+        <Field label={amountLabel} required={autoAmount}>
+          <input
+            type="number"
+            value={amount}
+            onChange={(event) => onAmountChange?.(event.target.value)}
+            readOnly={autoAmount}
+            className={autoAmount ? "readonly" : ""}
+            placeholder={autoAmount ? "Auto calculated from stock rows" : "Enter amount"}
+            min="0"
+            step="any"
+          />
+        </Field>
+
+        <Field label="Tax Percentage (%)">
+          <input
+            type="number"
+            value={percent}
+            onChange={(event) => onPercentChange(event.target.value)}
+            placeholder="e.g. 18"
+            min="0"
+            step="any"
+          />
+        </Field>
+
+        <Field label={taxLabel}>
+          <input
+            type="number"
+            value={charge.tax ? charge.tax.toFixed(2) : ""}
+            placeholder="Auto calculated"
+            className="readonly"
+            readOnly
+            tabIndex={-1}
+          />
+        </Field>
+
+        <Field label={totalLabel}>
+          <input
+            type="number"
+            value={charge.total ? charge.total.toFixed(2) : ""}
+            placeholder="Auto calculated"
+            className="readonly"
+            readOnly
+            tabIndex={-1}
+          />
+        </Field>
+      </div>
+    </div>
+  );
+}
 
 /* =========================================================
    PAGE
@@ -460,6 +566,13 @@ function NewPurchase() {
   const [stockRate, setStockRate] = useState("");
   const [manualRemarks, setManualRemarks] = useState("");
   const stockDraftsRef = useRef({});
+
+  // Tax / transport / loading inputs
+  const [taxPercent, setTaxPercent] = useState("");
+  const [transportAmount, setTransportAmount] = useState("");
+  const [transportPercent, setTransportPercent] = useState("");
+  const [loadingAmount, setLoadingAmount] = useState("");
+  const [loadingPercent, setLoadingPercent] = useState("");
 
   const normalizeCategoryName = (value) =>
     String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -548,6 +661,11 @@ function NewPurchase() {
     const getName = (value) =>
       value && typeof value === "object" ? value.name || value.itemName || "" : "";
 
+    const savedRemarks = String(purchaseData.remarks || "");
+    const savedProduct = readChargeLine(savedRemarks, "Product");
+    const savedTransport = readChargeLine(savedRemarks, "Transport");
+    const savedLoading = readChargeLine(savedRemarks, "Loading/Unloading");
+
     const sourceRows = Array.isArray(purchaseData.stockItems) && purchaseData.stockItems.length
       ? purchaseData.stockItems
       : [{
@@ -556,7 +674,7 @@ function NewPurchase() {
           referenceId: purchaseData.referenceId,
           quantity: purchaseData.quantity,
           unit: purchaseData.unit,
-          amount: purchaseData.amount,
+          amount: savedProduct ? savedProduct.amount : purchaseData.amount,
           cft: purchaseData.cft,
           cubicMeter: purchaseData.cubicMeter,
           pieces: purchaseData.pieces || [],
@@ -616,7 +734,16 @@ function NewPurchase() {
     setEditingStockRowId(null);
     setStockRate("");
 
-    const savedRemarks = String(purchaseData.remarks || "");
+    // Old purchases have no breakup in remarks: derive product tax % from saved values.
+    const oldPercent = Number(purchaseData.amount) > 0
+      ? round2((Number(purchaseData.taxAmount || 0) / Number(purchaseData.amount)) * 100)
+      : 0;
+    setTaxPercent(asInput(savedProduct ? savedProduct.percent : oldPercent));
+    setTransportAmount(asInput(savedTransport?.amount));
+    setTransportPercent(asInput(savedTransport?.percent));
+    setLoadingAmount(asInput(savedLoading?.amount));
+    setLoadingPercent(asInput(savedLoading?.percent));
+
     const additionalMatch = savedRemarks.match(/Additional Remarks:\s*([\s\S]*)$/i);
     setManualRemarks(additionalMatch ? additionalMatch[1].trim() : "");
 
@@ -777,32 +904,17 @@ function NewPurchase() {
     if (editingStockRowId === rowId) setEditingStockRowId(null);
   };
 
-  /* ---------- TAX PERCENTAGE (amount x % => tax amount => total) ---------- */
-
-  const [taxPercent, setTaxPercent] = useState("");
-  const percentTouched = useRef(false);
-
-  const setTaxAmount = (value) =>
-    handleChange({ target: { name: "taxAmount", value } });
-
-  const onAmountChange = (event) => {
-    handleChange(event);
-    const tax = calcTax(event.target.value, taxPercent);
-    setTaxAmount(tax ? tax.toFixed(2) : "");
-  };
-
-  const onTaxPercentChange = (event) => {
-    const value = event.target.value;
-    percentTouched.current = true;
-    setTaxPercent(value);
-    const tax = calcTax(form.amount, value);
-    setTaxAmount(tax ? tax.toFixed(2) : "");
-  };
+  /* ---------- PRODUCT + TRANSPORT + LOADING => OVERALL ---------- */
 
   const stockRowsTotal = draftStockRows.reduce(
     (sum, row) => sum + Number(row.amount || 0),
     0
   );
+
+  const product = getCharge(stockRowsTotal, taxPercent);
+  const transport = getCharge(transportAmount, transportPercent);
+  const loadingCharge = getCharge(loadingAmount, loadingPercent);
+  const overall = sumCharges([product, transport, loadingCharge]);
 
   const buildStockRemarks = (rows) => {
     if (!rows.length) return "";
@@ -824,39 +936,50 @@ function NewPurchase() {
     }).join("\n");
   };
 
-  // Keep Amount Details in sync with all stock line amounts.
+  const buildAmountRemarks = () => {
+    if (!overall.total) return "";
+    return [
+      chargeLine("Product", product),
+      chargeLine("Transport", transport),
+      chargeLine("Loading/Unloading", loadingCharge),
+      `Overall: Amount ₹${overall.amount.toFixed(2)} | Tax ₹${overall.tax.toFixed(2)} | Full Amount ₹${overall.total.toFixed(2)}`,
+    ].join("\n");
+  };
+
+  // Send the overall values through the existing backend fields.
   useEffect(() => {
     if (!stockRowsReady) return;
 
-    const amount = stockRowsTotal.toFixed(2);
-    handleChange({ target: { name: "amount", value: amount } });
-    const tax = calcTax(amount, taxPercent);
-    setTaxAmount(tax ? tax.toFixed(2) : "");
+    handleChange({ target: { name: "amount", value: overall.amount.toFixed(2) } });
+    handleChange({
+      target: { name: "taxAmount", value: overall.tax ? overall.tax.toFixed(2) : "" },
+    });
 
     const generatedRemarks = buildStockRemarks(draftStockRows);
+    const amountRemarks = buildAmountRemarks();
     const combinedRemarks = [
       generatedRemarks ? `Stock Details:\n${generatedRemarks}` : "",
+      amountRemarks ? `Amount Breakup:\n${amountRemarks}` : "",
       manualRemarks.trim() ? `Additional Remarks:\n${manualRemarks.trim()}` : "",
     ].filter(Boolean).join("\n\n");
     handleChange({ target: { name: "remarks", value: combinedRemarks } });
-  }, [draftStockRows, taxPercent, manualRemarks, stockRowsReady]);
-
-  // Edit mode: work out the percentage from the saved amount + tax amount
-  useEffect(() => {
-    if (
-      !percentTouched.current &&
-      Number(form.amount) > 0 &&
-      Number(form.taxAmount) > 0
-    ) {
-      setTaxPercent(
-        ((Number(form.taxAmount) / Number(form.amount)) * 100).toFixed(2)
-      );
-    }
-  }, [form.amount, form.taxAmount]);
+  }, [
+    draftStockRows,
+    taxPercent,
+    transportAmount,
+    transportPercent,
+    loadingAmount,
+    loadingPercent,
+    manualRemarks,
+    stockRowsReady,
+  ]);
 
   const onReset = () => {
-    percentTouched.current = false;
     setTaxPercent("");
+    setTransportAmount("");
+    setTransportPercent("");
+    setLoadingAmount("");
+    setLoadingPercent("");
     stockDraftsRef.current = {};
     setDraftStockRows([]);
     setStockRowsReady(true);
@@ -1255,8 +1378,6 @@ function NewPurchase() {
                   />
                 </Field>
 
-                
-
                 <Field label="Address">
                   <textarea
                     name="supplierAddress"
@@ -1273,52 +1394,51 @@ function NewPurchase() {
             <div className="purchase-two-col">
               {/* 4. AMOUNT DETAILS */}
               <SectionCard number={4} title="Amount Details">
-                <div className="purchase-grid purchase-grid-2">
-                  <Field label="Amount (₹)" required>
-                    <input
-                      type="number"
-                      name="amount"
-                      value={form.amount}
-                      readOnly
-                      className="readonly"
-                      placeholder="Auto calculated from stock rows"
-                      min="0"
-                      step="any"
-                    />
-                  </Field>
+                <ChargeBlock
+                  title="Product Amount Details"
+                  amountLabel="Product Amount (₹)"
+                  taxLabel="Product Tax Amount (₹)"
+                  totalLabel="Overall Product Amount (₹)"
+                  amount={product.amount.toFixed(2)}
+                  percent={taxPercent}
+                  charge={product}
+                  onPercentChange={setTaxPercent}
+                />
 
-                  <Field label="Tax Percentage (%)">
-                    <input
-                      type="number"
-                      value={taxPercent}
-                      onChange={onTaxPercentChange}
-                      placeholder="e.g. 18"
-                      min="0"
-                      step="any"
-                    />
-                  </Field>
+                <ChargeBlock
+                  title="Transport Details"
+                  amountLabel="Transport Amount (₹)"
+                  taxLabel="Transport Tax Amount (₹)"
+                  totalLabel="Overall Transport Amount (₹)"
+                  amount={transportAmount}
+                  percent={transportPercent}
+                  charge={transport}
+                  onAmountChange={setTransportAmount}
+                  onPercentChange={setTransportPercent}
+                />
 
-                  <Field label="Tax Amount (₹)">
-                    <input
-                      type="number"
-                      name="taxAmount"
-                      value={form.taxAmount}
-                      className="readonly"
-                      readOnly
-                      tabIndex={-1}
-                      placeholder="Auto calculated"
-                    />
-                  </Field>
+                <ChargeBlock
+                  title="Loading / Unloading"
+                  amountLabel="Loading/Unloading Amount (₹)"
+                  taxLabel="Loading/Unloading Tax Amount (₹)"
+                  totalLabel="Overall Loading/Unloading Amount (₹)"
+                  amount={loadingAmount}
+                  percent={loadingPercent}
+                  charge={loadingCharge}
+                  onAmountChange={setLoadingAmount}
+                  onPercentChange={setLoadingPercent}
+                />
 
+                <h3 style={AMOUNT_HEADING_STYLE}>Overall Amount Details</h3>
+                <div className="purchase-grid purchase-grid-3">
                   <Field label="Total Amount (₹)">
-                    <input
-                      type="number"
-                      value={totalAmount || ""}
-                      placeholder="Auto calculated"
-                      className="readonly"
-                      readOnly
-                      tabIndex={-1}
-                    />
+                    <input type="number" value={overall.amount.toFixed(2)} className="readonly" readOnly tabIndex={-1} />
+                  </Field>
+                  <Field label="Total Tax Amount (₹)">
+                    <input type="number" value={overall.tax.toFixed(2)} className="readonly" readOnly tabIndex={-1} />
+                  </Field>
+                  <Field label="Full Amount (₹)">
+                    <input type="number" value={overall.total.toFixed(2)} className="readonly" readOnly tabIndex={-1} />
                   </Field>
                 </div>
               </SectionCard>
@@ -1400,6 +1520,44 @@ function NewPurchase() {
                       </div>
                     )}
                   </div>
+
+                  {overall.total > 0 && (
+                    <div className="purchase-remarks-stock-section">
+                      <div className="purchase-remarks-heading">
+                        <span className="purchase-remarks-heading-dot" />
+                        <span>Auto Amount Details</span>
+                        <span className="purchase-remarks-count">
+                          Full Amount {rupee(overall.total)}
+                        </span>
+                      </div>
+
+                      <div className="purchase-remarks-stock-grid">
+                        {[
+                          { label: "Product", charge: product },
+                          { label: "Transport", charge: transport },
+                          { label: "Loading/Unloading", charge: loadingCharge },
+                        ].map(({ label, charge }) => (
+                          <article className="purchase-remarks-stock-card" key={label}>
+                            <h4 className="purchase-remarks-item-name">{label}</h4>
+                            <div className="purchase-remarks-card-details">
+                              <div>
+                                <span>Amount</span>
+                                <strong>{rupee(charge.amount)}</strong>
+                              </div>
+                              <div>
+                                <span>Tax ({charge.percent}%)</span>
+                                <strong>{rupee(charge.tax)}</strong>
+                              </div>
+                              <div className="purchase-remarks-line-total">
+                                <span>Total</span>
+                                <strong>{rupee(charge.total)}</strong>
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="purchase-remarks-additional">
                     <label className="stock-remarks-label" htmlFor="purchaseAdditionalRemarks">
