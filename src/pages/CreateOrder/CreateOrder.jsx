@@ -912,27 +912,58 @@ function CreateOrder() {
       return;
     }
 
-    const invalidProduct = products.some((product) => {
+    // -----------------------------------------------------
+    // PRODUCT VALIDATION
+    //  - Material + Product must be selected
+    //  - A field can be left empty / 0 (it is skipped)
+    //  - At least ONE field must have quantity > 0
+    //  - Amount Master rate is required ONLY for fields
+    //    with quantity > 0
+    // -----------------------------------------------------
+
+    for (let i = 0; i < products.length; i++) {
+      const product = products[i];
+      const row = `Row ${i + 1}`;
+
+      if (!product.materialId || !product.productId) {
+        showToast(
+          "error",
+          `${row}: please select Finished Material and Product.`
+        );
+        return;
+      }
+
       const rowFields = getRowFields(product);
 
-      const hasEmptyField = rowFields.some(
-        (field) => Number(product.fieldValues?.[idOf(field)] || 0) <= 0
+      if (rowFields.length === 0) {
+        showToast(
+          "error",
+          `${row}: no fields are linked to "${product.productName}". Check the Category Fields master.`
+        );
+        return;
+      }
+
+      const filledFields = rowFields.filter(
+        (field) => Number(product.fieldValues?.[idOf(field)] || 0) > 0
       );
 
-      return (
-        !product.productName ||
-        hasEmptyField ||
-        rowFields.some((field) => getAmountRate(product.productId, idOf(field)) <= 0) ||
-        getProductAmount(product) <= 0
-      );
-    });
+      if (filledFields.length === 0) {
+        showToast(
+          "error",
+          `${row}: enter a quantity for at least one field of "${product.productName}".`
+        );
+        return;
+      }
 
-    if (invalidProduct) {
-      showToast(
-        "error",
-        "Please select product, enter all field quantities, and make sure every field has an active Amount Master rate."
-      );
-      return;
+      for (const field of filledFields) {
+        if (getAmountRate(product.productId, idOf(field)) <= 0) {
+          showToast(
+            "error",
+            `${row}: no active Amount Master rate for "${product.productName}" - "${getName(field)}".`
+          );
+          return;
+        }
+      }
     }
 
     const taxPercentage = Number(formData.taxPercentage || 0);
@@ -949,6 +980,7 @@ function CreateOrder() {
 
     // -----------------------------------------------------
     // PRODUCTS (new payload shape)
+    // Only fields with quantity > 0 are sent.
     // -----------------------------------------------------
 
     const orderProducts = products.map((product) => {
@@ -966,13 +998,17 @@ function CreateOrder() {
         productName: product.productName,
         size: getRowSize(product),
 
-        fields: getRowFields(product).map((field) => ({
-          fieldId: idOf(field),
-          fieldName: getName(field),
-          requestedQuantity: Number(
-            product.fieldValues?.[idOf(field)] || 0
-          ),
-        })),
+        fields: getRowFields(product)
+          .filter(
+            (field) => Number(product.fieldValues?.[idOf(field)] || 0) > 0
+          )
+          .map((field) => ({
+            fieldId: idOf(field),
+            fieldName: getName(field),
+            requestedQuantity: Number(
+              product.fieldValues?.[idOf(field)] || 0
+            ),
+          })),
 
         ratePerPiece: amount,
         amount,
@@ -2102,6 +2138,10 @@ function CreateOrder() {
                                 const quantity = Number(product.fieldValues?.[fieldId] || 0);
                                 const fieldTotal = quantity * rate;
 
+                                // A rate is only a problem when quantity > 0.
+                                // Fields left at 0 / empty are skipped.
+                                const rateMissing = quantity > 0 && rate <= 0;
+
                                 return (
                                   <div
                                     key={fieldId}
@@ -2124,7 +2164,16 @@ function CreateOrder() {
                                         handleFieldChange(product.id, fieldId, e.target.value)
                                       }
                                     />
-                                    <small style={{ color: rate > 0 ? "#15803d" : "#b91c1c", fontSize: "11px" }}>
+                                    <small
+                                      style={{
+                                        color: rateMissing
+                                          ? "#b91c1c"
+                                          : rate > 0
+                                            ? "#15803d"
+                                            : "#6b7280",
+                                        fontSize: "11px",
+                                      }}
+                                    >
                                       Rate: ₹{formatAmount(rate)} | Total: ₹{formatAmount(fieldTotal)}
                                     </small>
                                   </div>
