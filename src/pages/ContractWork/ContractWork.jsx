@@ -290,7 +290,7 @@ function ContractWork() {
     );
 
   // =====================================
-  // DOWNLOAD PDF
+  // DOWNLOAD PDF (CONTRACT LIST)
   // =====================================
 
   const handleDownloadPDF = () => {
@@ -397,7 +397,7 @@ function ContractWork() {
   };
 
   // =====================================
-  // DOWNLOAD EXCEL
+  // DOWNLOAD EXCEL (CONTRACT LIST)
   // =====================================
 
   const handleDownloadExcel = () => {
@@ -483,6 +483,189 @@ function ContractWork() {
       XLSX.writeFile(workbook, `contract-work_${today}.xlsx`);
     } catch (error) {
       console.error("Contract Excel error:", error);
+
+      showToast("error", "Download Failed", "Failed to download Excel.");
+    }
+  };
+
+  // =====================================
+  // PAYMENT HISTORY EXPORT HELPERS
+  // Exports the payment history of the contract
+  // opened in the Payment Details modal.
+  // =====================================
+
+  const getSortedPayments = (contract) =>
+    [...(contract?.payments || [])].sort(
+      (a, b) => new Date(b.paymentDate) - new Date(a.paymentDate)
+    );
+
+  const getPaymentExportRows = (contract) =>
+    getSortedPayments(contract).map((payment, index) => [
+      index + 1,
+      formatDate(payment.paymentDate),
+      payment.paymentType === "advance" ? "Advance" : "Payment",
+      Number(payment.amount || 0),
+      payment.paymentMode || "-",
+      payment.remarks || "-",
+    ]);
+
+  const getPaymentInfoLines = (contract) => {
+    const summary = getPaymentSummary(contract);
+
+    return [
+      `Contractor: ${contract.contractorName || "-"}`,
+      `Location: ${contract.location?.name || "-"}`,
+      `Work: ${contract.workDescription || "-"}`,
+      `Contract Amount: Rs. ${Number(
+        contract.contractAmount || 0
+      ).toLocaleString("en-IN")}`,
+      `Total Paid: Rs. ${summary.paidAmount.toLocaleString("en-IN")}`,
+      `Balance: Rs. ${summary.balanceAmount.toLocaleString("en-IN")}`,
+    ];
+  };
+
+  const getPaymentFileName = (contract, extension) => {
+    const safeName = (contract.contractorName || "contractor")
+      .trim()
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+    return `payments_${safeName}_${today}.${extension}`;
+  };
+
+  // =====================================
+  // DOWNLOAD PAYMENT HISTORY PDF
+  // =====================================
+
+  const handleDownloadPaymentPDF = () => {
+    if (!selectedContract) return;
+
+    if ((selectedContract.payments || []).length === 0) {
+      showToast("error", "No Data", "No payments to export.");
+      return;
+    }
+
+    try {
+      const rows = getPaymentExportRows(selectedContract);
+      const totalAmount = rows.reduce((total, row) => total + row[3], 0);
+
+      const doc = new jsPDF({
+        orientation: "portrait",
+        unit: "pt",
+        format: "a4",
+      });
+
+      doc.setFontSize(16);
+      doc.setFont("helvetica", "bold");
+      doc.text("Contract Payment History", 40, 40);
+
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "normal");
+
+      const infoLines = getPaymentInfoLines(selectedContract);
+
+      infoLines.forEach((line, index) => {
+        doc.text(line, 40, 60 + index * 15, { maxWidth: 515 });
+      });
+
+      autoTable(doc, {
+        startY: 60 + infoLines.length * 15 + 10,
+        head: [["#", "Date", "Type", "Amount (Rs.)", "Mode", "Remarks"]],
+        body: rows.map((row) => [
+          row[0],
+          row[1],
+          row[2],
+          row[3].toLocaleString("en-IN"),
+          row[4],
+          row[5],
+        ]),
+        foot: [
+          ["", "Total", "", totalAmount.toLocaleString("en-IN"), "", ""],
+        ],
+        theme: "grid",
+        styles: { fontSize: 9, cellPadding: 5 },
+        headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+        footStyles: {
+          fillColor: [241, 245, 249],
+          textColor: 20,
+          fontStyle: "bold",
+        },
+        columnStyles: {
+          0: { cellWidth: 28 },
+          3: { halign: "right" },
+        },
+        showFoot: "lastPage",
+        didDrawPage: (data) => {
+          doc.setFontSize(8);
+          doc.text(
+            `Page ${data.pageNumber}`,
+            doc.internal.pageSize.getWidth() - 70,
+            doc.internal.pageSize.getHeight() - 20
+          );
+        },
+      });
+
+      doc.save(getPaymentFileName(selectedContract, "pdf"));
+    } catch (error) {
+      console.error("Payment PDF error:", error);
+
+      showToast("error", "Download Failed", "Failed to download PDF.");
+    }
+  };
+
+  // =====================================
+  // DOWNLOAD PAYMENT HISTORY EXCEL
+  // =====================================
+
+  const handleDownloadPaymentExcel = () => {
+    if (!selectedContract) return;
+
+    if ((selectedContract.payments || []).length === 0) {
+      showToast("error", "No Data", "No payments to export.");
+      return;
+    }
+
+    try {
+      const rows = getPaymentExportRows(selectedContract);
+      const totalAmount = rows.reduce((total, row) => total + row[3], 0);
+
+      const header = [
+        "S.No",
+        "Date",
+        "Type",
+        "Amount (Rs.)",
+        "Mode",
+        "Remarks",
+      ];
+
+      const sheetData = [
+        ["Contract Payment History"],
+        ...getPaymentInfoLines(selectedContract).map((line) => [line]),
+        [],
+        header,
+        ...rows,
+        ["", "Total", "", totalAmount, "", ""],
+      ];
+
+      const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+      worksheet["!cols"] = [
+        { wch: 7 },
+        { wch: 16 },
+        { wch: 12 },
+        { wch: 18 },
+        { wch: 16 },
+        { wch: 36 },
+      ];
+
+      worksheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Payments");
+
+      XLSX.writeFile(workbook, getPaymentFileName(selectedContract, "xlsx"));
+    } catch (error) {
+      console.error("Payment Excel error:", error);
 
       showToast("error", "Download Failed", "Failed to download Excel.");
     }
@@ -1317,7 +1500,47 @@ function ContractWork() {
             {/* PAYMENT HISTORY */}
 
             <div className="contract-payment-history">
-              <h3>Payment History</h3>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  marginBottom: "10px",
+                }}
+              >
+                <h3 style={{ margin: 0 }}>Payment History</h3>
+
+                <div style={{ display: "flex", gap: "10px" }}>
+                  <button
+                    type="button"
+                    className="contract-work-pdf-btn"
+                    onClick={handleDownloadPaymentPDF}
+                    title="Download Payment History PDF"
+                    disabled={
+                      (selectedContract.payments || []).length === 0
+                    }
+                  >
+                    <Download size={17} />
+                    PDF
+                  </button>
+
+                  <button
+                    type="button"
+                    className="contract-work-xlsx-btn"
+                    onClick={handleDownloadPaymentExcel}
+                    title="Download Payment History Excel"
+                    disabled={
+                      (selectedContract.payments || []).length === 0
+                    }
+                  >
+                    <FileSpreadsheet size={17} />
+                    Excel
+                  </button>
+                </div>
+              </div>
 
               <div className="contract-payment-table-wrapper">
                 <table className="contract-payment-table">
@@ -1335,13 +1558,8 @@ function ContractWork() {
 
                   <tbody>
                     {(selectedContract.payments || []).length > 0 ? (
-                      [...selectedContract.payments]
-                        .sort(
-                          (a, b) =>
-                            new Date(b.paymentDate) -
-                            new Date(a.paymentDate)
-                        )
-                        .map((payment, index) => (
+                      getSortedPayments(selectedContract).map(
+                        (payment, index) => (
                           <tr key={payment.paymentId}>
                             <td>{index + 1}</td>
 
@@ -1389,7 +1607,8 @@ function ContractWork() {
                               </div>
                             </td>
                           </tr>
-                        ))
+                        )
+                      )
                     ) : (
                       <tr>
                         <td colSpan="7" className="daily-logs-empty">
