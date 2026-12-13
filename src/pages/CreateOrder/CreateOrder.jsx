@@ -414,7 +414,7 @@ function CreateOrder() {
       phone: enquiry.phone || "",
       platform: enquiry.platform || "Direct",
       customerLocation: enquiry.location || "",
-      originalRequirement: enquiry.requirement || "",
+      // Generated automatically from Product / Item Details.
       additionalDetails: enquiry.details || "",
     }));
   };
@@ -522,6 +522,53 @@ function CreateOrder() {
 
     return String(master?.size ?? row.size ?? "").trim();
   };
+
+  // ORIGINAL REQUIREMENT is generated only from Product / Item Details.
+  // It is recalculated whenever a product, size, field, or quantity changes.
+  useEffect(() => {
+    const requirementLines = products
+      .map((product) => {
+        const material = materials.find(
+          (item) => idOf(item) === product.materialId
+        );
+        const materialName = getName(material);
+        const productName =
+          product.productName ||
+          getName(
+            finishedProducts.find(
+              (item) => idOf(item) === product.productId
+            )
+          );
+
+        if (!materialName && !productName) return "";
+
+        const fields = getRowFields(product)
+          .map((field) => {
+            const quantity = Number(product.fieldValues?.[idOf(field)] || 0);
+            return quantity > 0 ? `${getName(field)}: ${quantity}` : "";
+          })
+          .filter(Boolean);
+
+        const size = getRowSize(product);
+        const details = [
+          materialName,
+          productName,
+          size ? `Size: ${size}` : "",
+          fields.length ? `(${fields.join(", ")})` : "",
+        ].filter(Boolean);
+
+        return details.join(" - ");
+      })
+      .filter(Boolean);
+
+    const generatedRequirement = requirementLines.join("; ");
+
+    setFormData((prev) =>
+      prev.originalRequirement === generatedRequirement
+        ? prev
+        : { ...prev, originalRequirement: generatedRequirement }
+    );
+  }, [products, materials, finishedProducts, categoryFields]);
 
   const handleMaterialChange = (id, materialId) => {
     setProducts((prev) =>
@@ -1860,7 +1907,7 @@ function CreateOrder() {
                   type="text"
                   name="originalRequirement"
                   value={formData.originalRequirement}
-                  onChange={handleChange}
+                  readOnly
                 />
               </div>
 
