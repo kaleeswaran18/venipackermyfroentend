@@ -6,8 +6,7 @@
 //   1. Customer & Enquiry Information
 //   2. Order Schedule
 //   3. Product / Item Details  (+ Sub Total / Tax / Total)
-//   4. Remarks  (purchase / tax / transport / loading / unloading
-//                details are kept in the remarks - printed in full)
+//   4. Additional Information  (Remarks)
 //   5. Payment Details  (Total + Tax on top, Payment History,
 //                        then Already Paid / Pending / Status)
 //
@@ -99,7 +98,6 @@ const baseTable = {
     lineColor: COLORS.border,
     lineWidth: 0.2,
     valign: "middle",
-    overflow: "linebreak",
   },
   headStyles: {
     fillColor: COLORS.soft,
@@ -226,84 +224,40 @@ export const downloadOrderPdf = (order) => {
 
   const productRows = (order.products || []).map((product, index) => {
     const fieldsText = (product.fields || [])
-      .map(
-        (field) =>
-          `${field.fieldName || field.fieldId?.label || "-"}: ${
-            field.requestedQuantity ?? 0
-          }`
-      )
+      .map((field) => `${field.fieldName}: ${field.requestedQuantity}`)
       .join("\n");
 
     return [
       index + 1,
-      text(
-        product.finishedMaterialCategoryName ||
-          product.finishedMaterialCategoryId?.name
-      ),
-      text(product.productName || product.productId?.name),
+      text(product.finishedMaterialCategoryName),
+      text(product.productName),
       fieldsText || text(product.size),
-      rs(product.amount ?? product.ratePerPiece),
     ];
   });
-
-  const totalsLabelStyle = { halign: "right" };
 
   autoTable(doc, {
     ...baseTable,
     startY: y,
-    head: [["S.No", "Finished Material", "Product", "Size / Fields", "Amount"]],
+    head: [["S.No", "Finished Material", "Product", "Size / Fields"]],
     body: productRows.length
       ? productRows
-      : [[{ content: "No products.", colSpan: 5, styles: { halign: "center" } }]],
-    foot: [
-      [
-        { content: "Sub Total", colSpan: 4, styles: totalsLabelStyle },
-        rs(order.subTotal),
-      ],
-      [
-        {
-          content: taxPercentage > 0 ? `Tax (${taxPercentage}%)` : "Tax",
-          colSpan: 4,
-          styles: totalsLabelStyle,
-        },
-        rs(order.taxAmount),
-      ],
-      [
-        { content: "Total Amount", colSpan: 4, styles: totalsLabelStyle },
-        rs(total),
-      ],
-    ],
-    showFoot: "lastPage",
-    footStyles: {
-      fillColor: COLORS.soft,
-      textColor: COLORS.text,
-      fontStyle: "bold",
-    },
+      : [[{ content: "No products.", colSpan: 4, styles: { halign: "center" } }]],
     columnStyles: {
       0: { cellWidth: 16 },
-      4: { cellWidth: 34, halign: "right" },
     },
   });
 
   y = nextY(doc);
 
-  // ---------- 4. REMARKS (FULL TEXT) ----------
-  // Purchase / tax / transport / loading / unloading details are
-  // stored in the remarks, so every line is printed here.
+  // ---------- 4. ADDITIONAL INFORMATION ----------
 
-  y = sectionTitle(
+  y = sectionTitle(doc, "Additional Information", COLORS.purple, y);
+
+  infoTable(
     doc,
-    "Remarks - Purchase, Tax, Transport, Loading & Unloading Details",
-    COLORS.purple,
+    [["Remarks", { content: text(order.remarks), colSpan: 3 }]],
     y
   );
-
-  autoTable(doc, {
-    ...baseTable,
-    startY: y,
-    body: [[text(order.remarks)]],
-    styles: { ...baseTable.styles, fontSize: 10, cellPadding: 4 },
-  });
 
   y = nextY(doc);
 
@@ -335,7 +289,7 @@ export const downloadOrderPdf = (order) => {
   autoTable(doc, {
     ...baseTable,
     startY: y,
-    head: [["#", "Date", "Amount", "Mode", "Reference", "Remarks"]],
+    head: [["#", "Date", "Amount", "Mode", "Reference"]],
     body: history.length
       ? history.map((payment, index) => [
           index + 1,
@@ -343,13 +297,12 @@ export const downloadOrderPdf = (order) => {
           rs(payment.paymentAmount),
           text(payment.paymentMode),
           text(payment.referenceNumber),
-          text(payment.remarks),
         ])
       : [
           [
             {
               content: "No payment received yet.",
-              colSpan: 6,
+              colSpan: 5,
               styles: { halign: "center", textColor: COLORS.muted },
             },
           ],

@@ -14,6 +14,8 @@ import {
   CreditCard,
   Pencil,
   Check,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
 
 import api from "../../api/axios";
@@ -26,6 +28,7 @@ import usePurchaseForm, {
   formatDateTime,
   getNowLocal,
 } from "./usePurchaseForm";
+import { downloadPurchasePdf, downloadPurchaseExcel } from "./purchaseExport";
 import "./purchase.css";
 
 /* =========================================================
@@ -1144,6 +1147,87 @@ function NewPurchase() {
 
   const pieceTotals = getPiecesTotals(pieces);
 
+  /* ---------- DOWNLOAD PDF / EXCEL ---------- */
+  // Exports what is currently on the page (new or edit mode):
+  // purchase info, supplier, stock rows, amount breakup, payments, remarks.
+
+  const buildExportPurchase = () => {
+    const amountRemarks = buildAmountRemarks();
+
+    return {
+      purchaseNo: form.purchaseNo,
+      purchaseDate: form.purchaseDate,
+      locationId: {
+        name:
+          locations.find(
+            (entry) => String(entry._id) === String(form.locationId)
+          )?.name || "",
+      },
+      supplierName: form.supplierName,
+      supplierPhone: form.supplierPhone,
+      supplierAddress: form.supplierAddress,
+      stockItems: draftStockRows.map((row) => ({
+        type: row.type,
+        category:
+          row.category && row.category !== "-"
+            ? { name: row.category }
+            : undefined,
+        referenceId: { name: row.name },
+        quantity: row.quantity,
+        unit: row.unit,
+        rate: row.rate,
+        amount: row.amount,
+        cft: row.cft,
+        cubicMeter: row.cubicMeter,
+        pieces: (row.pieces || []).map((piece) => ({
+          width: piece.width,
+          height: piece.height,
+          inch: piece.inch,
+          count: piece.count,
+        })),
+      })),
+      amount: overall.amount,
+      taxAmount: overall.tax,
+      remarks: [
+        amountRemarks ? `Amount Breakup:\n${amountRemarks}` : "",
+        manualRemarks.trim() ? `Additional Remarks:\n${manualRemarks.trim()}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      paymentHistory,
+    };
+  };
+
+  const canDownload = draftStockRows.length > 0;
+
+  const onDownloadPdf = () => {
+    if (!canDownload) {
+      window.alert("Add at least one stock item before downloading.");
+      return;
+    }
+
+    try {
+      downloadPurchasePdf(buildExportPurchase());
+    } catch (error) {
+      console.error("Purchase PDF error:", error);
+      window.alert("Failed to generate the PDF.");
+    }
+  };
+
+  const onDownloadExcel = () => {
+    if (!canDownload) {
+      window.alert("Add at least one stock item before downloading.");
+      return;
+    }
+
+    try {
+      downloadPurchaseExcel(buildExportPurchase());
+    } catch (error) {
+      console.error("Purchase Excel error:", error);
+      window.alert("Failed to generate the Excel file.");
+    }
+  };
+
   return (
     <div className="purchase-layout">
       {/* TOAST */}
@@ -1186,14 +1270,38 @@ function NewPurchase() {
               <h1>{isEdit ? "Edit Purchase" : "New Purchase"}</h1>
             </div>
 
-            <button
-              type="button"
-              className="purchase-back-btn"
-              onClick={() => navigate(-1)}
-            >
-              <ArrowLeft size={17} />
-              Back
-            </button>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="purchase-back-btn"
+                onClick={onDownloadPdf}
+                disabled={!canDownload}
+                title={canDownload ? "Download PDF" : "Add a stock item first"}
+              >
+                <Download size={17} />
+                Download PDF
+              </button>
+
+              <button
+                type="button"
+                className="purchase-back-btn"
+                onClick={onDownloadExcel}
+                disabled={!canDownload}
+                title={canDownload ? "Download Excel" : "Add a stock item first"}
+              >
+                <FileSpreadsheet size={17} />
+                Download Excel
+              </button>
+
+              <button
+                type="button"
+                className="purchase-back-btn"
+                onClick={() => navigate(-1)}
+              >
+                <ArrowLeft size={17} />
+                Back
+              </button>
+            </div>
           </div>
 
           <form
