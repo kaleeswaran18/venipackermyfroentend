@@ -322,7 +322,7 @@ function PurchaseList() {
   };
 
   // =====================================================
-  // PDF (supplier wise)
+  // PDF (supplier wise, full details)
   // =====================================================
 
   const handleDownloadPdf = () => {
@@ -332,112 +332,167 @@ function PurchaseList() {
     }
 
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-    const pageWidth = doc.internal.pageSize.getWidth();
+    let y = 14;
 
-    // Title
-    doc.setFontSize(16);
-    doc.text("Supplier Purchase Report", 14, 14);
+    const idOf = (v) => String((v && typeof v === "object" ? v._id : v) || "");
+    const masters = [...items, ...nails, ...consumables];
+    const itemName = (ref) =>
+      getName(ref, "") ||
+      getName(masters.find((m) => String(m._id) === idOf(ref)), "-");
 
-    // Applied filters
-    doc.setFontSize(10);
-    const filterText = [
-      `Supplier: ${filterSupplier || "All"}`,
-      `Location: ${filterLocation || "All"}`,
-      `Month: ${filterMonth || "All"}`,
-    ].join("    |    ");
-    doc.text(filterText, 14, 21);
+    const newPageIfNeeded = (limit) => {
+      if (y > limit) {
+        doc.addPage();
+        y = 14;
+      }
+    };
 
-    // Group by supplier
+    const table = (options) => {
+      autoTable(doc, {
+        startY: y,
+        theme: "grid",
+        styles: { fontSize: 8, cellPadding: 1.5 },
+        headStyles: { fillColor: [30, 64, 175] },
+        footStyles: { fillColor: [219, 234, 254], textColor: 20 },
+        margin: { left: 14, right: 14 },
+        showFoot: "lastPage",
+        ...options,
+      });
+      y = doc.lastAutoTable.finalY + 3;
+    };
+
+    const heading = (text, size) => {
+      doc.setFontSize(size);
+      doc.setFont(undefined, "bold");
+      doc.text(text, 14, y + 3);
+      doc.setFont(undefined, "normal");
+      y += 6;
+    };
+
+    const totalsOf = (rows) =>
+      ["totalAmount", "paidAmount", "pendingAmount"].map((key) =>
+        pdfMoney(rows.reduce((sum, p) => sum + Number(p[key] || 0), 0))
+      );
+
+    heading("Supplier Purchase Report", 16);
+    heading(
+      `Supplier: ${filterSupplier || "All"}  |  Location: ${filterLocation || "All"}  |  Month: ${filterMonth || "All"}`,
+      10
+    );
+
     const groups = {};
     filteredPurchases.forEach((p) => {
       const key = p.supplierName || "Unknown Supplier";
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(p);
+      (groups[key] = groups[key] || []).push(p);
     });
 
-    let startY = 28;
-    let grandTotal = 0;
-    let grandPaid = 0;
-    let grandPending = 0;
+    Object.keys(groups).sort().forEach((supplier) => {
+      const rows = groups[supplier];
+      newPageIfNeeded(160);
+      heading(`Supplier: ${supplier}`, 13);
 
-    Object.keys(groups)
-      .sort()
-      .forEach((supplier) => {
-        const rows = groups[supplier];
+      rows.forEach((p) => {
+        const remarks = String(p.remarks || "").replace(/\r\n?/g, "\n");
+        const [main, ...extra] = remarks.split("Additional Remarks:");
+        const additional = extra.length
+          ? extra.join("").trim()
+          : /Stock Details:|Amount Breakup:/.test(main) ? "" : main.trim();
 
-        const total = rows.reduce((s, p) => s + Number(p.totalAmount || 0), 0);
-        const paid = rows.reduce((s, p) => s + Number(p.paidAmount || 0), 0);
-        const pending = rows.reduce((s, p) => s + Number(p.pendingAmount || 0), 0);
+        const charge = (label) => {
+          const m = main.match(
+            new RegExp(`^${label}: Amount ₹([\\d.]+) \\| Tax ([\\d.]+)% ₹([\\d.]+) \\| Total ₹([\\d.]+)`, "m")
+          );
+          return m
+            ? [label, pdfMoney(m[1]), `${m[2]}%`, pdfMoney(m[3]), pdfMoney(m[4])]
+            : [label, "-", "-", "-", "-"];
+        };
 
-        grandTotal += total;
-        grandPaid += paid;
-        grandPending += pending;
-
-        // new page venum na
-        if (startY > 170) {
-          doc.addPage();
-          startY = 14;
+        newPageIfNeeded(160);
+        heading(
+          `${p.purchaseNo || "-"}  |  ${formatDate(p.purchaseDate)}  |  ${getName(p.location)}  |  Phone: ${p.supplierPhone || "-"}`,
+          10
+        );
+        if (p.supplierAddress) {
+          doc.setFontSize(9);
+          const lines = doc.splitTextToSize(`Address: ${p.supplierAddress}`, 268);
+          doc.text(lines, 14, y + 2);
+          y += lines.length * 4 + 2;
         }
 
-        doc.setFontSize(12);
-        doc.setFont(undefined, "bold");
-        doc.text(`Supplier: ${supplier}`, 14, startY);
-        doc.setFont(undefined, "normal");
+        // PRODUCTS
+        const stocks = p.stockItems?.length ? p.stockItems : [p];
+        table({
+          head: [["#", "Product", "Type", "Size (W x H x Inch : Count)", "Qty", "CFT", "CBM", "Rate", "Amount"]],
+          body: stocks.map((s, i) => {
+            const line = main.match(
+              new RegExp(`^${i + 1}\\. (New Item|Used Item|Nail|Consumable) .*₹([\\d.]+)$`, "m")
+            );
+            const rate = s.rate ?? line?.[2];
+            const amount =
+              s.amount ?? (rate != null ? Number(rate) * Number(s.quantity || 0) : null);
+            const pieces = s.pieces || [];
 
-        autoTable(doc, {
-          startY: startY + 3,
-          head: [[
-            "#", "Date", "Purchase No", "Location", "Product",
-            "Qty / Kg", "Amount", "Tax", "Total", "Paid", "Pending",
-          ]],
-          body: rows.map((p, i) => [
-            i + 1,
-            formatDate(p.purchaseDate),
-            p.purchaseNo || "-",
-            getName(p.location),
-            getReferenceName(p),
-            // quantity field name unga schema-padi maathikkonga
-            p.quantity ?? p.qty ?? p.weight ?? "-",
-            pdfMoney(p.amount),
-            pdfMoney(p.taxAmount),
-            pdfMoney(p.totalAmount),
-            pdfMoney(p.paidAmount),
-            pdfMoney(p.pendingAmount),
-          ]),
-          foot: [[
-            "", "", "", "", "", "", "", "Supplier Total",
-            pdfMoney(total), pdfMoney(paid), pdfMoney(pending),
-          ]],
-          theme: "grid",
-          styles: { fontSize: 8 },
-          headStyles: { fillColor: [30, 64, 175] },
-          footStyles: { fillColor: [219, 234, 254], textColor: 20, fontStyle: "bold" },
-          margin: { left: 14, right: 14 },
+            return [
+              i + 1,
+              itemName(s.referenceId),
+              line?.[1] || s.type || "-",
+              pieces.map((x) => `${x.width} x ${x.height} x ${x.inch} : ${x.count}`).join("\n") || "-",
+              `${s.quantity ?? "-"} ${s.unit || ""}`,
+              pieces.length ? Number(s.cft || 0).toFixed(4) : "-",
+              pieces.length ? Number(s.cubicMeter || 0).toFixed(6) : "-",
+              rate != null ? pdfMoney(rate) : "-",
+              amount != null ? pdfMoney(amount) : "-",
+            ];
+          }),
         });
 
-        startY = doc.lastAutoTable.finalY + 10;
+        // PRODUCT + TRANSPORT + LOADING / UNLOADING
+        table({
+          head: [["Charges", "Amount", "Tax %", "Tax Amount", "Total"]],
+          body: [charge("Product"), charge("Transport"), charge("Loading/Unloading")],
+          foot: [["Overall", pdfMoney(p.amount), "", pdfMoney(p.taxAmount), pdfMoney(p.totalAmount)]],
+        });
+
+        // PAYMENTS
+        if (p.paymentHistory?.length) {
+          table({
+            head: [["Payment Date", "Amount", "Mode", "Reference", "Remarks"]],
+            body: p.paymentHistory.map((x) => [
+              formatDate(x.paymentDate),
+              pdfMoney(x.amount),
+              x.paymentMode || "-",
+              x.referenceNo || "-",
+              x.remarks || "-",
+            ]),
+          });
+        }
+
+        // PAID / PENDING / REMARKS
+        table({
+          body: [
+            ["Paid", pdfMoney(p.paidAmount)],
+            ["Pending", pdfMoney(p.pendingAmount)],
+            ["Status", p.paymentStatus || "-"],
+            ["Remarks", additional.replace(/₹/g, "Rs. ") || "-"],
+          ],
+          columnStyles: { 0: { cellWidth: 40, fontStyle: "bold" } },
+        });
+        y += 6;
       });
 
-    // Grand total (multiple supplier irundha mattum)
+      newPageIfNeeded(175);
+      table({
+        head: [["Supplier Summary", "Total", "Paid", "Pending"]],
+        body: [[supplier, ...totalsOf(rows)]],
+      });
+      y += 8;
+    });
+
     if (Object.keys(groups).length > 1) {
-      if (startY > 180) {
-        doc.addPage();
-        startY = 14;
-      }
-      autoTable(doc, {
-        startY,
-        head: [["Grand Total", "Total", "Paid", "Pending"]],
-        body: [[
-          `${Object.keys(groups).length} suppliers`,
-          pdfMoney(grandTotal),
-          pdfMoney(grandPaid),
-          pdfMoney(grandPending),
-        ]],
-        theme: "grid",
-        styles: { fontSize: 10 },
-        headStyles: { fillColor: [15, 23, 42] },
-        tableWidth: pageWidth / 2,
-        margin: { left: 14 },
+      newPageIfNeeded(175);
+      table({
+        head: [["Grand Summary", "Total", "Paid", "Pending"]],
+        body: [["All suppliers", ...totalsOf(filteredPurchases)]],
       });
     }
 
