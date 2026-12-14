@@ -3123,6 +3123,7 @@ const currentWeekAttendance = useMemo(() => {
           dayKey={getDayKey(bulkDate)}
           locationId={location}
           locationName={selectedLocationName}
+          locations={locations}
           categories={WORK_CATEGORIES}
           defaultTimes={getDefaultPunchTimes(location)}
           weekId={currentWeekAttendance?._id}

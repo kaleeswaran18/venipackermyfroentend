@@ -30,7 +30,11 @@ const hoursBetween = (a, b) => {
 export default function BulkAttendance({
   employees, date, dayKey, locationId, locationName, categories,
   defaultTimes, weekId, onClose, onDone,
+  locations = [],
 }) {
+  const [y, m, dd] = date.split("-").map(Number);
+  const dateObj = new Date(y, m - 1, dd);
+
   const [rows, setRows] = useState(() =>
     employees.map((emp) => {
       const d = emp.details?.[dayKey];
@@ -40,12 +44,19 @@ export default function BulkAttendance({
         status: d ? emp.attendance[dayKey] : "",
         category: d?.workCategory || emp.workingCategory || "",
         ot: d?.otApplicable ? d.otHours : "",
+        transfer: Boolean(d?.transferWorker),            // default: No
+        toLocation: d?.transferWorker ? d.toLocation || "" : "",
+        advance: Number(d?.advanceAmount) > 0 ? d.advanceAmount : "",
         changed: false,
       };
     })
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const otherLocations = locations.filter(
+    (l) => String(l._id) !== String(locationId)
+  );
 
   const update = (id, patch) =>
     setRows((list) =>
@@ -57,14 +68,17 @@ export default function BulkAttendance({
       list.map((r) => (r.status ? r : { ...r, status: "Working", changed: true }))
     );
 
-  const buildDay = ({ emp, status, category, ot }) => {
+  const isOff = (status) => status === "Leave" || status === "Absent";
+
+  const buildDay = ({ emp, status, category, ot, transfer, toLocation, advance }) => {
     const old = emp.details?.[dayKey] || {};
-    const off = status === "Leave" || status === "Absent";
+    const off = isOff(status);
     const full = status === "Working";
     const punchIn = off ? "" : old.punchIn || (full ? defaultTimes.punchIn : "");
     const punchOut = off ? "" : old.punchOut || (full ? defaultTimes.punchOut : "");
-    const to = !off && old.transferWorker && old.toLocation ? old.toLocation : null;
+    const to = !off && transfer && toLocation ? toLocation : null;
     const otHours = off ? 0 : Number(ot) || 0;
+    const advanceAmount = status === "Leave" ? 0 : Number(advance) || 0;
 
     return {
       date,
@@ -80,19 +94,26 @@ export default function BulkAttendance({
       otApplicable: otHours > 0,
       otHours,
       advance: {
-        amount: Number(old.advanceAmount) || 0,
+        amount: advanceAmount,
         remark: old.advanceRemark || null,
       },
       remark: old.remark || null,
     };
   };
 
-  const [y, m, dd] = date.split("-").map(Number);
-  const dateObj = new Date(y, m - 1, dd);
-
   const save = async () => {
     const pending = rows.filter((r) => r.changed && r.status);
     if (!pending.length) return setError("Status edhuvum maathala.");
+
+    // Transfer = Yes la To Location kattayam
+    const missing = pending.filter(
+      (r) => !isOff(r.status) && r.transfer && !r.toLocation
+    );
+    if (missing.length) {
+      return setError(
+        `To Location select pannunga: ${missing.map((r) => r.emp.name).join(", ")}`
+      );
+    }
 
     setSaving(true);
     setError("");
@@ -127,7 +148,7 @@ export default function BulkAttendance({
 
   return (
     <div className="attendance-details-overlay">
-      <div className="attendance-details-modal" style={{ maxWidth: 1000, width: "96vw" }}>
+      <div className="attendance-details-modal" style={{ maxWidth: 1200, width: "96vw" }}>
         <div className="attendance-details-header">
           <div>
             <h2>Bulk Attendance - {locationName}</h2>
@@ -150,54 +171,114 @@ export default function BulkAttendance({
 
           <table className="employee-attendance-table">
             <thead>
-              <tr><th>Employee</th><th>Status</th><th>Category</th><th>OT Hours</th></tr>
+              <tr>
+                <th>Employee</th>
+                <th>Status</th>
+                <th>Category</th>
+                <th>Transfer Worker</th>
+                <th>To Location</th>
+                <th>OT Hours</th>
+                <th>Advance (₹)</th>
+              </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.emp.id}>
-                  <td>{r.emp.name}</td>
-                  <td>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                      {STATUSES.map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          disabled={saving}
-                          onClick={() => update(r.emp.id, { status: s })}
-                          style={{
-                            padding: "5px 9px",
-                            borderRadius: 6,
-                            border: `1px solid ${COLORS[s]}`,
-                            background: r.status === s ? COLORS[s] : "#fff",
-                            color: r.status === s ? "#fff" : COLORS[s],
-                            cursor: "pointer",
-                          }}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                  </td>
-                  <td>
-                    <select
-                      value={r.category}
-                      disabled={saving || r.status !== "Working"}
-                      onChange={(e) => update(r.emp.id, { category: e.target.value })}
-                    >
-                      <option value="">Select</option>
-                      {categories.map((c) => <option key={c}>{c}</option>)}
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      type="number" min="0" step="0.5" style={{ width: 70 }}
-                      value={r.ot}
-                      disabled={saving || r.status === "Leave" || r.status === "Absent"}
-                      onChange={(e) => update(r.emp.id, { ot: e.target.value })}
-                    />
-                  </td>
-                </tr>
-              ))}
+              {rows.map((r) => {
+                const off = isOff(r.status);
+
+                return (
+                  <tr key={r.emp.id}>
+                    <td>{r.emp.name}</td>
+
+                    <td>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                        {STATUSES.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            disabled={saving}
+                            onClick={() => update(r.emp.id, { status: s })}
+                            style={{
+                              padding: "5px 9px",
+                              borderRadius: 6,
+                              border: `1px solid ${COLORS[s]}`,
+                              background: r.status === s ? COLORS[s] : "#fff",
+                              color: r.status === s ? "#fff" : COLORS[s],
+                              cursor: "pointer",
+                            }}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    </td>
+
+                    <td>
+                      <select
+                        value={r.category}
+                        disabled={saving || r.status !== "Working"}
+                        onChange={(e) => update(r.emp.id, { category: e.target.value })}
+                      >
+                        <option value="">Select</option>
+                        {categories.map((c) => <option key={c}>{c}</option>)}
+                      </select>
+                    </td>
+
+                    <td>
+                      <select
+                        value={r.transfer ? "yes" : "no"}
+                        disabled={saving || off || !r.status}
+                        onChange={(e) => {
+                          const yes = e.target.value === "yes";
+                          update(r.emp.id, {
+                            transfer: yes,
+                            toLocation: yes ? r.toLocation : "",
+                          });
+                        }}
+                      >
+                        <option value="no">No</option>
+                        <option value="yes">Yes</option>
+                      </select>
+                    </td>
+
+                    <td>
+                      <select
+                        value={r.toLocation}
+                        disabled={saving || off || !r.transfer}
+                        onChange={(e) => update(r.emp.id, { toLocation: e.target.value })}
+                        style={
+                          r.transfer && !off && !r.toLocation
+                            ? { borderColor: "#dc2626" }
+                            : undefined
+                        }
+                      >
+                        <option value="">Select Location</option>
+                        {otherLocations.map((l) => (
+                          <option key={l._id} value={l._id}>{l.name}</option>
+                        ))}
+                      </select>
+                    </td>
+
+                    <td>
+                      <input
+                        type="number" min="0" step="0.5" style={{ width: 70 }}
+                        value={r.ot}
+                        disabled={saving || off}
+                        onChange={(e) => update(r.emp.id, { ot: e.target.value })}
+                      />
+                    </td>
+
+                    <td>
+                      <input
+                        type="number" min="0" style={{ width: 90 }}
+                        placeholder="0"
+                        value={r.advance}
+                        disabled={saving || r.status === "Leave" || !r.status}
+                        onChange={(e) => update(r.emp.id, { advance: e.target.value })}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
