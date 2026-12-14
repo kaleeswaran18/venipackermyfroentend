@@ -17,9 +17,7 @@ import {
   AlertCircle,
   Download,
   FileSpreadsheet,
-  Upload,
 } from "lucide-react";
-import { createWorker } from "tesseract.js";
 import * as XLSX from "xlsx";
 
 import Sidebar from "../../components/layout/Sidebar";
@@ -90,97 +88,6 @@ const belongsTo = (record, ...parentIds) => {
   const ids = collectIds(record);
 
   return parentIds.some((id) => id && ids.has(String(id)));
-};
-
-// =========================================================
-// INVOICE OCR HELPERS
-// =========================================================
-
-const normalizeText = (value = "") =>
-  String(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
-
-const parseInvoiceDate = (value = "") => {
-  const cleaned = String(value).trim().replace(/[.]/g, "-");
-  const match = cleaned.match(/^(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{2,4})$/);
-  if (!match) return "";
-  const months = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
-  const month = months[match[2].slice(0, 3).toLowerCase()];
-  if (!month) return "";
-  let year = match[3];
-  if (year.length === 2) year = `20${year}`;
-  return `${year}-${month}-${String(match[1]).padStart(2, "0")}`;
-};
-
-const parseInvoiceText = (rawText) => {
-  const text = String(rawText || "").replace(/\r/g, "");
-  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
-  const findValue = (regex) => text.match(regex)?.[1]?.trim() || "";
-  const toNumber = (value) => {
-    const number = Number(String(value || "").replace(/,/g, "").replace(/[^0-9.-]/g, ""));
-    return Number.isFinite(number) ? number : 0;
-  };
-
-  const invoiceNumber = findValue(/Invoice\s*No\.?\s*[:.]?\s*([A-Z0-9/.-]+)/i);
-  const invoiceDateRaw = findValue(/(?:Dated|Invoice\s*Date)\s*[:.]?\s*(\d{1,2}[-\s][A-Za-z]{3}[-\s]\d{2,4})/i);
-  const buyerOrderNumber = findValue(/Buyer'?s?\s*Order\s*No\.?\s*[:.]?\s*([A-Z0-9/-]+)/i);
-  const buyerOrderDateRaw = findValue(/Buyer'?s?\s*Order\s*No\.?[\s\S]{0,100}?Dated\s*[:.]?\s*(\d{1,2}[-\s][A-Za-z]{3}[-\s]\d{2,4})/i);
-  const vehicleNumber = findValue(/Motor\s*Vehicle\s*No\.?\s*[:.]?\s*([A-Z0-9-]+)/i);
-  const gstins = [...text.matchAll(/\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]\b/g)].map((m) => m[0]);
-  const totalRaw = findValue(/(?:Grand\s*Total|Total)\s*[:.]?\s*(?:₹|Rs\.?\s*)?([\d,]+\.\d{2})/i);
-  const roundOffRaw = findValue(/Round\s*Off\s*[:.]?\s*(-?[\d,]+\.\d{2})/i);
-  const taxableRaw = findValue(/Taxable\s*Value\s*[:.]?\s*([\d,]+\.\d{2})/i);
-  const taxRateRaw = findValue(/IGST\s*[\s\S]{0,80}?(\d+(?:\.\d+)?)\s*%/i) || findValue(/CGST\s*[\s\S]{0,80}?(\d+(?:\.\d+)?)\s*%/i);
-
-  // The buyer block is normally printed after "Buyer (Bill to)".
-  const buyerBlock = (text.split(/Buyer\s*\(Bill\s*to\)/i)[1] || "").split(/(?:LUT\/Bond|Company'?s\s*PAN|Company'?s\s*Bank|Terms\s*of\s*Delivery)/i)[0] || "";
-  const buyerLines = buyerBlock.split("\n").map((line) => line.trim()).filter(Boolean);
-  const customerName = buyerLines.find((line) => !/^(Plot|GSTIN|State\s*Name|State\s*Code|Tamil Nadu|Karnataka|Kerala)/i.test(line)) || "";
-  const customerGstin = buyerBlock.match(/GSTIN\s*\/\s*UIN\s*[:.]?\s*([0-9A-Z]{15})/i)?.[1] || gstins[1] || "";
-  const customerAddress = buyerLines.filter((line) => line !== customerName && !/GSTIN|State\s*Name|State\s*Code/i.test(line)).join(", ");
-
-  const supplierBlock = (text.split(/TAX\s*INVOICE/i)[1] || "").split(/Consignee\s*\(Ship\s*to\)/i)[0] || "";
-  const supplierLines = supplierBlock.split("\n").map((line) => line.trim()).filter(Boolean);
-  const supplierName = supplierLines.find((line) => !/^(No\.|GSTIN|State\s*Name|E-Mail|Factory)/i.test(line)) || "";
-
-  const products = [];
-  for (const line of lines) {
-    // Example: description 44151000 2.0000 nos 1,288.80 nos 2,577.60
-    const match = line.match(/^(.+?)\s+(\d{8})\s+([\d.]+)\s*(nos?|pcs?|kg|kgs?|g|grams?)\s+([\d,]+\.\d{2})\s+\w+\s+([\d,]+\.\d{2})\s*$/i);
-    if (match) {
-      products.push({
-        description: match[1].trim(),
-        hsn: match[2],
-        quantity: toNumber(match[3]),
-        unit: match[4].toLowerCase(),
-        rate: toNumber(match[5]),
-        amount: toNumber(match[6]),
-      });
-    }
-  }
-
-  return {
-    invoiceNumber,
-    invoiceDate: parseInvoiceDate(invoiceDateRaw),
-    invoiceDateRaw,
-    buyerOrderNumber,
-    buyerOrderDate: parseInvoiceDate(buyerOrderDateRaw),
-    vehicleNumber,
-    supplierName,
-    customerName,
-    customerGstin,
-    customerAddress,
-    supplierGstin: gstins[0] || "",
-    taxableAmount: toNumber(taxableRaw),
-    roundOff: toNumber(roundOffRaw),
-    invoiceTotal: toNumber(totalRaw),
-    taxPercentage: toNumber(taxRateRaw),
-    products,
-    rawText: text,
-  };
 };
 
 // =========================================================
@@ -332,12 +239,6 @@ function CreateOrder() {
   // SUBMITTING
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // INVOICE IMAGE OCR
-  const [invoiceFileName, setInvoiceFileName] = useState("");
-  const [isExtractingInvoice, setIsExtractingInvoice] = useState(false);
-  const [invoiceExtraction, setInvoiceExtraction] = useState(null);
-  const [invoiceMappingWarnings, setInvoiceMappingWarnings] = useState([]);
-
   // EDITING
   const [editingOrderId, setEditingOrderId] = useState(null);
 
@@ -368,170 +269,6 @@ function CreateOrder() {
     setToast({ show: true, type, message });
 
     toastTimer.current = setTimeout(closeToast, 3500);
-  };
-
-
-  // Match invoice description with the existing Finished Material/Product/Field masters.
-  const matchInvoiceProduct = (invoiceProduct) => {
-    const description = normalizeText(invoiceProduct.description);
-    const descriptionTokens = description.split(" ").filter((token) => token.length > 2);
-
-    const scoredProducts = finishedProducts.map((master) => {
-      const masterName = normalizeText(getName(master));
-      const masterTokens = masterName.split(" ").filter((token) => token.length > 2);
-      const overlap = masterTokens.filter((token) => descriptionTokens.includes(token)).length;
-      const score = masterName && description.includes(masterName)
-        ? 100
-        : masterTokens.length ? (overlap / masterTokens.length) * 100 : 0;
-      return { master, score };
-    }).sort((a, b) => b.score - a.score);
-
-    const best = scoredProducts[0];
-    if (!best || best.score < 35 || (scoredProducts[1] && best.score === scoredProducts[1].score)) {
-      return { matched: false, reason: `No unique Product Master match for: ${invoiceProduct.description}` };
-    }
-
-    const productId = idOf(best.master);
-    const material = materials.find((item) => belongsTo(best.master, idOf(item)));
-    if (!material) {
-      return { matched: false, reason: `Product matched (${getName(best.master)}), but its Finished Material was not found.` };
-    }
-
-    const linkedFields = categoryFields.filter((field) => belongsTo(field, productId) || belongsTo(field, idOf(material)));
-    const descriptionWords = new Set(descriptionTokens);
-    const fieldMatches = linkedFields.filter((field) => {
-      const fieldTokens = normalizeText(getName(field)).split(" ").filter((token) => token.length > 2);
-      return fieldTokens.length > 0 && fieldTokens.some((token) => descriptionWords.has(token));
-    });
-
-    let selectedField = null;
-    if (fieldMatches.length === 1) selectedField = fieldMatches[0];
-    else if (fieldMatches.length === 0 && linkedFields.length === 1) selectedField = linkedFields[0];
-
-    if (!selectedField) {
-      return {
-        matched: false,
-        reason: fieldMatches.length > 1
-          ? `Product matched (${getName(best.master)}), but more than one field matches. Please map the field manually.`
-          : `Product matched (${getName(best.master)}), but no unique field matched the invoice description. Please map the field manually.`,
-        materialId: idOf(material),
-        productId,
-        productName: getName(best.master),
-      };
-    }
-
-    return {
-      matched: true,
-      row: {
-        ...createInitialProduct(),
-        materialId: idOf(material),
-        productId,
-        productName: getName(best.master),
-        size: String(best.master?.size || ""),
-        fieldValues: { [idOf(selectedField)]: String(invoiceProduct.quantity || "") },
-        invoiceDescription: invoiceProduct.description,
-        invoiceQuantity: invoiceProduct.quantity,
-        invoiceUnit: invoiceProduct.unit,
-        invoiceRate: invoiceProduct.rate,
-        invoiceAmount: invoiceProduct.amount,
-        invoiceHsn: invoiceProduct.hsn,
-      },
-      fieldName: getName(selectedField),
-    };
-  };
-
-  const handleInvoiceImageUpload = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      showToast("error", "Please upload a JPG, PNG or WEBP invoice image.");
-      event.target.value = "";
-      return;
-    }
-
-    setInvoiceFileName(file.name);
-    setIsExtractingInvoice(true);
-    setInvoiceMappingWarnings([]);
-
-    let worker;
-    try {
-      worker = await createWorker("eng");
-      const { data } = await worker.recognize(file);
-      const parsed = parseInvoiceText(data.text);
-      setInvoiceExtraction(parsed);
-
-      if (!parsed.products.length) {
-        setInvoiceMappingWarnings(["Invoice text was read, but no product line could be identified. Check the image quality or enter product details manually."]);
-        showToast("error", "Invoice uploaded, but product details could not be extracted reliably.");
-        return;
-      }
-
-      const mappedRows = [];
-      const warnings = [];
-      parsed.products.forEach((invoiceProduct) => {
-        const result = matchInvoiceProduct(invoiceProduct);
-        if (result.matched) {
-          mappedRows.push(result.row);
-          warnings.push(`${invoiceProduct.description} → ${result.row.productName} / ${result.fieldName} (${invoiceProduct.quantity} ${invoiceProduct.unit})`);
-        } else {
-          warnings.push(result.reason);
-          if (result.productId && result.materialId) {
-            mappedRows.push({
-              ...createInitialProduct(),
-              materialId: result.materialId,
-              productId: result.productId,
-              productName: result.productName,
-              invoiceDescription: invoiceProduct.description,
-              invoiceQuantity: invoiceProduct.quantity,
-              invoiceUnit: invoiceProduct.unit,
-              invoiceRate: invoiceProduct.rate,
-              invoiceAmount: invoiceProduct.amount,
-              invoiceHsn: invoiceProduct.hsn,
-            });
-          }
-        }
-      });
-
-      if (mappedRows.length) setProducts(mappedRows);
-      setInvoiceMappingWarnings(warnings);
-
-      // Match the invoice buyer against the existing Enquiry/Company data.
-      const buyerKey = normalizeText(parsed.customerName);
-      const matchingEnquiry = enquiries.find((enquiry) => {
-        const companyName = normalizeText(enquiry.companyId?.companyName || enquiry.companyName || "");
-        const enquiryCustomer = normalizeText(enquiry.customerName || "");
-        return buyerKey && (companyName.includes(buyerKey) || buyerKey.includes(companyName) || enquiryCustomer.includes(buyerKey) || buyerKey.includes(enquiryCustomer));
-      });
-      if (matchingEnquiry) {
-        applyEnquiry(matchingEnquiry);
-      } else if (parsed.customerName) {
-        setFormData((prev) => ({
-          ...prev,
-          customerName: parsed.customerName,
-          companyName: parsed.customerName,
-          deliveryAddress: parsed.customerAddress || prev.deliveryAddress,
-        }));
-        warnings.push("Buyer name was extracted, but no matching Enquiry/Company record was found. Select or link the correct company before saving.");
-        setInvoiceMappingWarnings([...warnings]);
-      }
-
-      setFormData((prev) => ({
-        ...prev,
-        deliveryAddress: parsed.customerAddress || prev.deliveryAddress,
-        taxPercentage: String(parsed.taxPercentage ?? 0),
-        remarks: [prev.remarks, parsed.invoiceNumber ? `Invoice No: ${parsed.invoiceNumber}` : "", parsed.buyerOrderNumber ? `Buyer Order No: ${parsed.buyerOrderNumber}` : ""].filter(Boolean).join(" | "),
-      }));
-
-      showToast("success", "Invoice scanned. Review the extracted fields and product mapping before saving.");
-    } catch (error) {
-      console.error("Invoice OCR error:", error);
-      showToast("error", "Could not read this invoice. Try a clear image or PDF.");
-    } finally {
-      if (worker) await worker.terminate();
-      setIsExtractingInvoice(false);
-      event.target.value = "";
-    }
   };
 
   // DELETE CONFIRMATION (in-page dialog, no browser popup)
@@ -1150,9 +887,6 @@ function CreateOrder() {
     closePaymentModal();
 
     setEditingOrderId(null);
-    setInvoiceFileName("");
-    setInvoiceExtraction(null);
-    setInvoiceMappingWarnings([]);
 
     // Load first enquiry again
     if (enquiries.length > 0) {
@@ -2075,43 +1809,6 @@ function CreateOrder() {
             </button>
           </section>
 
-          {/* INVOICE IMAGE UPLOAD + OCR */}
-          <section className="create-order-card" style={{ marginBottom: "18px" }}>
-            <div className="create-order-card-header">
-              <div className="card-header-title">
-                <div className="card-header-icon blue-icon"><Upload size={19} /></div>
-                <h2>Upload Invoice & Auto Fill</h2>
-              </div>
-              <span style={{ fontSize: "12px", color: "#64748b" }}>JPG / PNG / WEBP</span>
-            </div>
-            <div style={{ padding: "18px 20px", display: "grid", gap: "12px" }}>
-              <label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", padding: "18px", border: "1px dashed #93c5fd", borderRadius: "10px", background: "#eff6ff", cursor: isExtractingInvoice ? "wait" : "pointer", color: "#1d4ed8", fontWeight: 700 }}>
-                <Upload size={18} />
-                {isExtractingInvoice ? "Reading invoice..." : "Choose Invoice Image / PDF"}
-                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleInvoiceImageUpload} disabled={isExtractingInvoice} style={{ display: "none" }} />
-              </label>
-              {invoiceFileName && <small style={{ color: "#475569" }}>Selected: {invoiceFileName}</small>}
-              {isExtractingInvoice && <p style={{ margin: 0, color: "#2563eb", fontSize: "13px" }}>OCR is extracting invoice text. Please wait...</p>}
-              {invoiceExtraction && (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: "10px" }}>
-                  {[["Invoice No", invoiceExtraction.invoiceNumber], ["Invoice Date", invoiceExtraction.invoiceDateRaw], ["Buyer Order No", invoiceExtraction.buyerOrderNumber], ["Vehicle No", invoiceExtraction.vehicleNumber], ["Buyer", invoiceExtraction.customerName], ["Invoice Total", `₹ ${formatAmount(invoiceExtraction.invoiceTotal)}`]].map(([label, value]) => (
-                    <div key={label} style={{ padding: "10px", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
-                      <small style={{ display: "block", color: "#64748b" }}>{label}</small>
-                      <strong style={{ color: "#0f172a", fontSize: "13px" }}>{value || "Not detected"}</strong>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {invoiceMappingWarnings.length > 0 && (
-                <div style={{ padding: "12px", borderRadius: "8px", background: "#fffbeb", border: "1px solid #fde68a" }}>
-                  <strong style={{ display: "block", marginBottom: "6px", color: "#92400e", fontSize: "13px" }}>Invoice mapping review</strong>
-                  {invoiceMappingWarnings.map((warning, index) => <p key={`${index}-${warning}`} style={{ margin: "4px 0", color: "#78350f", fontSize: "12px" }}>{warning}</p>)}
-                </div>
-              )}
-              <small style={{ color: "#64748b" }}>OCR data is only used to pre-fill the form. Verify the Customer, Material, Product, Field quantity and amounts manually before clicking Create Order.</small>
-            </div>
-          </section>
-
           {/* CUSTOMER & ENQUIRY INFORMATION */}
 
           <section className="create-order-card">
@@ -2461,11 +2158,6 @@ function CreateOrder() {
                                 No products available for this material
                               </small>
                             )}
-                          {product.invoiceDescription && (
-                            <small style={{ display: "block", marginTop: "5px", color: "#64748b" }}>
-                              Invoice: {product.invoiceDescription} | {product.invoiceQuantity} {product.invoiceUnit} | ₹{formatAmount(product.invoiceAmount)}
-                            </small>
-                          )}
                         </td>
 
                         {/* FIELDS (requested quantity per field) */}
