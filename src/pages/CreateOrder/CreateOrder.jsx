@@ -937,7 +937,7 @@ function CreateOrder() {
       return;
     }
 
-    if (formData.endDate <= formData.startDate) {
+    if (formData.endDate < formData.startDate) {
       showToast("error", "End date must be greater than start date.");
       return;
     }
