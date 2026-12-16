@@ -595,7 +595,18 @@ function CustomerDelivery() {
           const deliveredQuantity = Number(field.deliveredQuantity || 0);
           if (deliveredQuantity <= 0) return;
 
-          const fieldKey = String(field.fieldName || "").trim().toLowerCase();
+          // REAPER and OTHERREAPER are aliases of the same physical stock.
+          // Both delivery fields must be validated against values.reaper.
+          const originalFieldName = String(field.fieldName || "").trim();
+          const compactFieldName = originalFieldName
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "");
+
+          const fieldKey =
+            compactFieldName === "reaper" || compactFieldName === "otherreaper"
+              ? "reaper"
+              : originalFieldName.toLowerCase();
+
           if (!categoryId || !productId || !fieldKey) {
             requiredStock.set(`invalid-${product._id}-${field.fieldId}`, {
               invalid: true,
@@ -613,9 +624,12 @@ function CustomerDelivery() {
             productId,
             locationId,
             fieldKey,
+            // Since REAPER and OTHERREAPER share one stock bucket,
+            // their delivered quantities are added together here.
             required: deliveredQuantity + Number(existing?.required || 0),
             productName: product.productName || "Product",
-            fieldName: field.fieldName || fieldKey,
+            fieldName:
+              fieldKey === "reaper" ? "REAPER / OTHERREAPER" : field.fieldName || fieldKey,
           });
         });
       });
