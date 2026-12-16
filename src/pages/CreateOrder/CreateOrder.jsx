@@ -15,7 +15,6 @@ import {
   RefreshCw,
   CheckCircle,
   AlertCircle,
-  Download,
   FileSpreadsheet,
 } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -23,7 +22,6 @@ import * as XLSX from "xlsx";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import api from "../../api/axios";
-import { downloadOrderPdf } from "./orderPdf";
 
 import "./CreateOrder.css";
 
@@ -234,6 +232,9 @@ function CreateOrder() {
   // ORDERS TABLE
   const [orders, setOrders] = useState([]);
   const [activeDeliveryStatus, setActiveDeliveryStatus] = useState("All");
+  const [companyFilter, setCompanyFilter] = useState("");
+  const [fromDateFilter, setFromDateFilter] = useState("");
+  const [toDateFilter, setToDateFilter] = useState("");
   const [loadingOrders, setLoadingOrders] = useState(false);
 
   // SUBMITTING
@@ -253,12 +254,54 @@ function CreateOrder() {
 
   const getDeliveryStatus = (order) => order.deliveryStatus || "Pending";
 
+  const getOrderCompanyName = (order) =>
+    order.companyId && typeof order.companyId === "object"
+      ? order.companyId.companyName || order.companyName || "-"
+      : order.companyName || "-";
+
+  const getOrderCompanyKey = (order) => {
+    const companyId = idOf(order.companyId);
+    return companyId || getOrderCompanyName(order);
+  };
+
+  // Company and date filters are applied first. Status tabs are then
+  // applied on top of the same filtered result.
+  const companyDateFilteredOrders = orders.filter((order) => {
+    const matchesCompany =
+      !companyFilter || getOrderCompanyKey(order) === companyFilter;
+
+    // Date range is based on the order Start Date.
+    const orderDate = order.startDate
+      ? String(order.startDate).slice(0, 10)
+      : "";
+    const matchesFromDate = !fromDateFilter || (orderDate && orderDate >= fromDateFilter);
+    const matchesToDate = !toDateFilter || (orderDate && orderDate <= toDateFilter);
+
+    return matchesCompany && matchesFromDate && matchesToDate;
+  });
+
   const filteredOrders =
     activeDeliveryStatus === "All"
-      ? orders
-      : orders.filter(
+      ? companyDateFilteredOrders
+      : companyDateFilteredOrders.filter(
           (order) => getDeliveryStatus(order) === activeDeliveryStatus
         );
+
+  const companyFilterOptions = Array.from(
+    new Map(
+      orders
+        .filter((order) => getOrderCompanyName(order) !== "-")
+        .map((order) => [getOrderCompanyKey(order), getOrderCompanyName(order)])
+    ),
+    ([value, label]) => ({ value, label })
+  ).sort((a, b) => a.label.localeCompare(b.label));
+
+  const resetOrderFilters = () => {
+    setCompanyFilter("");
+    setFromDateFilter("");
+    setToDateFilter("");
+    setActiveDeliveryStatus("All");
+  };
 
   const closeToast = () =>
     setToast({ show: false, type: "", message: "" });
@@ -1339,182 +1382,146 @@ function CreateOrder() {
     }
   };
 
-  // DOWNLOAD ORDER PDF
-  const handleDownloadOrder = (order) => {
-    try {
-      downloadOrderPdf(order);
-    } catch (error) {
-      console.error("Order PDF error:", error);
-
-      showToast("error", "Failed to generate the PDF.");
+  // EXPORT THE CURRENT FILTERED ORDERS TO PDF (browser print / Save as PDF)
+  const handleDownloadFilteredOrdersPdf = () => {
+    if (!filteredOrders.length) {
+      showToast("error", "No orders available to export.");
+      return;
     }
+
+    const escapeHtml = (value) =>
+      String(value ?? "-").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      }[char]));
+
+    const rows = filteredOrders.map((order, index) => `
+      <tr>
+        <td>${index + 1}</td>
+        <td>${escapeHtml(order.orderNo)}</td>
+        <td>${escapeHtml(getOrderCompanyName(order))}</td>
+        <td>${escapeHtml(order.customerName)}</td>
+        <td>${escapeHtml(order.phone)}</td>
+        <td>${escapeHtml(formatDate(order.startDate))}</td>
+        <td>${escapeHtml(formatDate(order.endDate))}</td>
+        <td>${escapeHtml(getDeliveryStatus(order))}</td>
+        <td>₹ ${formatAmount(order.totalAmount)}</td>
+        <td>₹ ${formatAmount(getAlreadyPaidAmount(order))}</td>
+        <td>₹ ${formatAmount(getPendingAmount(order))}</td>
+      </tr>`).join("");
+
+    const totalAmount = filteredOrders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
+    const paidAmount = filteredOrders.reduce((sum, order) => sum + getAlreadyPaidAmount(order), 0);
+    const pendingAmount = filteredOrders.reduce((sum, order) => sum + getPendingAmount(order), 0);
+    const popup = window.open("", "_blank");
+
+    if (!popup) {
+      showToast("error", "Please allow pop-ups to export the PDF.");
+      return;
+    }
+
+    popup.document.write(`<!doctype html><html><head><title>Filtered Orders</title>
+      <style>
+        body{font-family:Arial,sans-serif;padding:24px;color:#172033}h2{margin:0 0 6px}
+        .meta{color:#555;margin-bottom:16px;font-size:12px}table{width:100%;border-collapse:collapse;font-size:10px}
+        th,td{border:1px solid #d5dbe5;padding:7px;text-align:left}th{background:#eef3fa}
+        tfoot td{font-weight:bold;background:#f7f9fc}.totals{margin-top:14px;font-size:12px;display:flex;gap:24px}
+        @media print{body{padding:0}@page{size:landscape;margin:12mm}}
+      </style></head><body>
+      <h2>Orders Report</h2>
+      <div class="meta">Status: ${escapeHtml(activeDeliveryStatus)} | Company: ${escapeHtml(companyFilter ? (companyFilterOptions.find(x => x.value === companyFilter)?.label || "Selected") : "All Companies")} | From: ${escapeHtml(fromDateFilter || "-")} | To: ${escapeHtml(toDateFilter || "-")} | Orders: ${filteredOrders.length}</div>
+      <table><thead><tr><th>S.No</th><th>Order No</th><th>Company</th><th>Customer</th><th>Phone</th><th>Start Date</th><th>End Date</th><th>Delivery</th><th>Total</th><th>Paid</th><th>Pending</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <div class="totals"><span>Total: ₹ ${formatAmount(totalAmount)}</span><span>Paid: ₹ ${formatAmount(paidAmount)}</span><span>Pending: ₹ ${formatAmount(pendingAmount)}</span></div>
+      <script>window.onload=()=>{window.print();};<\/script></body></html>`);
+    popup.document.close();
   };
 
-  // DOWNLOAD ORDER EXCEL
-  // Sheet 1: order summary | Sheet 2: products | Sheet 3: payments
-  const handleDownloadOrderExcel = (order) => {
+  // EXPORT THE CURRENT FILTERED ORDERS TO EXCEL
+  const handleDownloadFilteredOrdersExcel = () => {
     try {
-      const companyName =
-        order.companyId && typeof order.companyId === "object"
-          ? order.companyId.companyName || "-"
-          : order.companyName || "-";
+      if (!filteredOrders.length) {
+        showToast("error", "No orders available to export.");
+        return;
+      }
 
-      const assignedLocationName =
-        order.assignedLocation?.name || order.assignedLocation || "-";
+      const rows = filteredOrders.map((order, index) => ({
+        "S.No": index + 1,
+        "Order No": order.orderNo || "-",
+        "Source": order.source || "-",
+        "Customer Name": order.customerName || "-",
+        "Company": getOrderCompanyName(order),
+        "Phone": order.phone || "-",
+        "Assigned Location": order.assignedLocation?.name || order.assignedLocation || "-",
+        "Start Date": formatDate(order.startDate),
+        "End Date": formatDate(order.endDate),
+        "Delivery Status": getDeliveryStatus(order),
+        "Sub Total (Rs.)": Number(order.subTotal || 0),
+        "Tax (Rs.)": getOrderTax(order),
+        "Total Amount (Rs.)": Number(order.totalAmount || 0),
+        "Already Paid (Rs.)": getAlreadyPaidAmount(order),
+        "Pending Amount (Rs.)": getPendingAmount(order),
+        "Payment Status": order.paymentStatus || "Not Received",
+      }));
 
-      const totalAmountValue = Number(order.totalAmount || 0);
-      const paidAmountValue = getAlreadyPaidAmount(order);
-      const pendingAmountValue = getPendingAmount(order);
-
-      const paymentStatusValue =
-        Array.isArray(order.paymentHistory) && order.paymentHistory.length > 0
-          ? paidAmountValue >= totalAmountValue && totalAmountValue > 0
-            ? "Fully Received"
-            : paidAmountValue > 0
-              ? "Partially Received"
-              : "Not Received"
-          : order.paymentStatus || "Not Received";
-
-      // ---------- SHEET 1 : ORDER SUMMARY ----------
-
-      const summaryData = [
-        ["Order Details"],
-        [],
-        ["Order No", order.orderNo || "-"],
-        ["Source", order.source || "-"],
-        ["Enquiry No", order.enquiryNo || "-"],
-        ["Customer Name", order.customerName || "-"],
-        ["Company", companyName],
-        ["Phone", order.phone || "-"],
-        ["Platform", order.platform || "-"],
-        ["Customer Location", order.customerLocation || "-"],
-        ["Original Requirement", order.originalRequirement || "-"],
-        ["Additional Details", order.additionalDetails || "-"],
-        ["Delivery Address", order.deliveryAddress || "-"],
-        ["Assigned Location", assignedLocationName],
-        ["Start Date", formatDate(order.startDate)],
-        ["End Date", formatDate(order.endDate)],
-        ["Delivery Status", getDeliveryStatus(order)],
-        ["Remarks", order.remarks || "-"],
-        [],
-        ["Sub Total (Rs.)", Number(order.subTotal || 0)],
-        ["Tax (%)", Number(order.taxPercentage || 0)],
-        ["Tax Amount (Rs.)", getOrderTax(order)],
-        ["Total Amount (Rs.)", totalAmountValue],
-        ["Already Paid (Rs.)", paidAmountValue],
-        ["Pending Amount (Rs.)", pendingAmountValue],
-        ["Payment Status", paymentStatusValue],
+      const worksheet = XLSX.utils.json_to_sheet(rows);
+      worksheet["!cols"] = [
+        { wch: 7 }, { wch: 16 }, { wch: 18 }, { wch: 24 }, { wch: 32 },
+        { wch: 16 }, { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 20 },
+        { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 20 },
       ];
 
-      const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
+      // Keep the detailed product and payment exports, but include only
+      // products/payments belonging to the currently filtered orders.
+      const productRows = filteredOrders.flatMap((order) =>
+        (Array.isArray(order.products) ? order.products : []).map((product, index) => ({
+          "Order No": order.orderNo || "-",
+          "Company": getOrderCompanyName(order),
+          "S.No": index + 1,
+          "Finished Material": product.finishedMaterialCategoryName || product.finishedMaterialCategoryId?.name || "-",
+          "Product": product.productName || product.productId?.name || "-",
+          "Size": product.size || "-",
+          "Fields (Quantity)": (product.fields || []).length
+            ? product.fields.map((field) => `${field.fieldName || field.fieldId?.label || "-"}: ${field.requestedQuantity ?? 0}`).join(", ")
+            : "-",
+          "Amount (Rs.)": Number(product.amount ?? product.ratePerPiece ?? 0),
+        }))
+      );
 
-      summarySheet["!cols"] = [{ wch: 24 }, { wch: 50 }];
-      summarySheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
+      const paymentRows = filteredOrders.flatMap((order) =>
+        (Array.isArray(order.paymentHistory) ? order.paymentHistory : []).map((payment, index) => ({
+          "Order No": order.orderNo || "-",
+          "Company": getOrderCompanyName(order),
+          "S.No": index + 1,
+          "Payment Date": formatDate(payment.paymentDate),
+          "Amount (Rs.)": Number(payment.paymentAmount || 0),
+          "Mode": payment.paymentMode || "-",
+          "Reference No": payment.referenceNumber || "-",
+          "Remarks": payment.remarks || "-",
+        }))
+      );
 
-      // ---------- SHEET 2 : PRODUCTS ----------
-
-      const productHeader = [
-        "S.No",
-        "Finished Material",
-        "Product",
-        "Size",
-        "Fields (Quantity)",
-        "Amount (Rs.)",
-      ];
-
-      const productRows = (order.products || []).map((product, index) => [
-        index + 1,
-        product.finishedMaterialCategoryName ||
-          product.finishedMaterialCategoryId?.name ||
-          "-",
-        product.productName || product.productId?.name || "-",
-        product.size || "-",
-        (product.fields || []).length > 0
-          ? product.fields
-              .map(
-                (field) =>
-                  `${field.fieldName || field.fieldId?.label || "-"}: ${
-                    field.requestedQuantity ?? 0
-                  }`
-              )
-              .join(", ")
-          : "-",
-        Number(product.amount ?? product.ratePerPiece ?? 0),
-      ]);
-
-      const productsSheet = XLSX.utils.aoa_to_sheet([
-        productHeader,
-        ...productRows,
-        [],
-        ["", "", "", "", "Sub Total (Rs.)", Number(order.subTotal || 0)],
-        ["", "", "", "", "Tax Amount (Rs.)", getOrderTax(order)],
-        ["", "", "", "", "Total Amount (Rs.)", totalAmountValue],
-      ]);
-
+      const productsSheet = XLSX.utils.json_to_sheet(productRows.length ? productRows : [{ Message: "No product rows for the selected filters." }]);
       productsSheet["!cols"] = [
-        { wch: 7 },
-        { wch: 24 },
-        { wch: 24 },
-        { wch: 16 },
-        { wch: 45 },
-        { wch: 18 },
+        { wch: 16 }, { wch: 30 }, { wch: 7 }, { wch: 24 },
+        { wch: 24 }, { wch: 16 }, { wch: 48 }, { wch: 18 },
       ];
 
-      // ---------- SHEET 3 : PAYMENTS ----------
-
-      const paymentHeader = [
-        "S.No",
-        "Payment Date",
-        "Amount (Rs.)",
-        "Mode",
-        "Reference No",
-        "Remarks",
-      ];
-
-      const paymentRows = (
-        Array.isArray(order.paymentHistory) ? order.paymentHistory : []
-      ).map((payment, index) => [
-        index + 1,
-        formatDate(payment.paymentDate),
-        Number(payment.paymentAmount || 0),
-        payment.paymentMode || "-",
-        payment.referenceNumber || "-",
-        payment.remarks || "-",
-      ]);
-
-      const paymentsSheet = XLSX.utils.aoa_to_sheet([
-        paymentHeader,
-        ...paymentRows,
-        [],
-        ["", "Total Paid (Rs.)", paidAmountValue],
-      ]);
-
+      const paymentsSheet = XLSX.utils.json_to_sheet(paymentRows.length ? paymentRows : [{ Message: "No payment rows for the selected filters." }]);
       paymentsSheet["!cols"] = [
-        { wch: 7 },
-        { wch: 16 },
-        { wch: 16 },
-        { wch: 16 },
-        { wch: 22 },
-        { wch: 36 },
+        { wch: 16 }, { wch: 30 }, { wch: 7 }, { wch: 16 },
+        { wch: 18 }, { wch: 16 }, { wch: 22 }, { wch: 36 },
       ];
-
-      // ---------- WORKBOOK ----------
 
       const workbook = XLSX.utils.book_new();
-
-      XLSX.utils.book_append_sheet(workbook, summarySheet, "Order Summary");
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Filtered Orders");
       XLSX.utils.book_append_sheet(workbook, productsSheet, "Products");
       XLSX.utils.book_append_sheet(workbook, paymentsSheet, "Payments");
 
-      const safeOrderNo = String(order.orderNo || "order").replace(
-        /[^a-zA-Z0-9_-]/g,
-        "_"
-      );
-
-      XLSX.writeFile(workbook, `${safeOrderNo}.xlsx`);
+      const fileName = `orders_${activeDeliveryStatus.replace(/\s+/g, "_")}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(workbook, fileName);
+      showToast("success", "Filtered orders Excel downloaded successfully.");
     } catch (error) {
-      console.error("Order Excel error:", error);
-
+      console.error("Filtered orders Excel error:", error);
       showToast("error", "Failed to generate the Excel file.");
     }
   };
@@ -2826,8 +2833,8 @@ function CreateOrder() {
               {DELIVERY_STATUS_TABS.map((status) => {
                 const count =
                   status === "All"
-                    ? orders.length
-                    : orders.filter(
+                    ? companyDateFilteredOrders.length
+                    : companyDateFilteredOrders.filter(
                         (order) => getDeliveryStatus(order) === status
                       ).length;
 
@@ -2856,6 +2863,68 @@ function CreateOrder() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* COMPANY + DATE FILTERS AND FILTER-BASED EXPORTS */}
+            <div
+              className="orders-filter-toolbar"
+              style={{
+                display: "flex",
+                alignItems: "end",
+                gap: "12px",
+                flexWrap: "wrap",
+                padding: "0 20px 16px",
+              }}
+            >
+              <div style={{ minWidth: "220px", flex: "1 1 220px" }}>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, marginBottom: "6px" }}>
+                  Company
+                </label>
+                <select
+                  value={companyFilter}
+                  onChange={(e) => setCompanyFilter(e.target.value)}
+                  style={{ width: "100%", minHeight: "40px", border: "1px solid #d1d5db", borderRadius: "8px", padding: "8px 10px", background: "#fff" }}
+                >
+                  <option value="">All Companies</option>
+                  {companyFilterOptions.map((company) => (
+                    <option key={company.value} value={company.value}>{company.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ minWidth: "160px", flex: "1 1 160px" }}>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, marginBottom: "6px" }}>From Date (Start Date)</label>
+                <input
+                  type="date"
+                  value={fromDateFilter}
+                  max={toDateFilter || undefined}
+                  onChange={(e) => setFromDateFilter(e.target.value)}
+                  style={{ width: "100%", minHeight: "40px", border: "1px solid #d1d5db", borderRadius: "8px", padding: "8px 10px" }}
+                />
+              </div>
+
+              <div style={{ minWidth: "160px", flex: "1 1 160px" }}>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, marginBottom: "6px" }}>To Date (Start Date)</label>
+                <input
+                  type="date"
+                  value={toDateFilter}
+                  min={fromDateFilter || undefined}
+                  onChange={(e) => setToDateFilter(e.target.value)}
+                  style={{ width: "100%", minHeight: "40px", border: "1px solid #d1d5db", borderRadius: "8px", padding: "8px 10px" }}
+                />
+              </div>
+
+              <button type="button" className="refresh-orders-btn" onClick={resetOrderFilters}>
+                Reset Filters
+              </button>
+
+              <button type="button" className="refresh-orders-btn" onClick={handleDownloadFilteredOrdersPdf} disabled={!filteredOrders.length}>
+                <FileText size={16} /> PDF
+              </button>
+
+              <button type="button" className="refresh-orders-btn" onClick={handleDownloadFilteredOrdersExcel} disabled={!filteredOrders.length}>
+                <FileSpreadsheet size={16} /> Excel
+              </button>
             </div>
 
             <div className="orders-table-wrapper">
@@ -3008,26 +3077,6 @@ function CreateOrder() {
 
                         <td>
                           <div className="order-actions">
-                            <button
-                              type="button"
-                              className="edit-order-btn"
-                              title="Download PDF"
-                              onClick={() => handleDownloadOrder(order)}
-                              style={{ color: "#16a34a" }}
-                            >
-                              <Download size={16} />
-                            </button>
-
-                            <button
-                              type="button"
-                              className="edit-order-btn"
-                              title="Download Excel"
-                              onClick={() => handleDownloadOrderExcel(order)}
-                              style={{ color: "#15803d" }}
-                            >
-                              <FileSpreadsheet size={16} />
-                            </button>
-
                             <button
                               type="button"
                               className="edit-order-btn"
