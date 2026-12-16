@@ -254,10 +254,32 @@ function CreateOrder() {
 
   const getDeliveryStatus = (order) => order.deliveryStatus || "Pending";
 
-  const getOrderCompanyName = (order) =>
-    order.companyId && typeof order.companyId === "object"
-      ? order.companyId.companyName || order.companyName || "-"
-      : order.companyName || "-";
+  // Resolve the company name consistently for the table, filters, Excel and PDF.
+  // The API may return companyId as an ObjectId string or as a populated object.
+  const getOrderCompanyName = (order) => {
+    const company = order?.companyId && typeof order.companyId === "object"
+      ? order.companyId
+      : {};
+
+    const candidates = [
+      company.companyName,
+      company.name,
+      company.legalName,
+      company.displayName,
+      order?.companyName,
+      order?.company?.companyName,
+      order?.company?.name,
+      order?.companyDetails?.companyName,
+      order?.companyDetails?.name,
+      order?.customerCompanyName,
+    ];
+
+    const name = candidates.find(
+      (value) => typeof value === "string" && value.trim()
+    );
+
+    return name ? name.trim() : "Unknown Company";
+  };
 
   const getOrderCompanyKey = (order) => {
     const companyId = idOf(order.companyId);
@@ -1522,7 +1544,14 @@ function CreateOrder() {
         { wch: 24 }, { wch: 16 }, { wch: 48 }, { wch: 18 },
       ];
 
-      const paymentsSheet = XLSX.utils.json_to_sheet(paymentRows.length ? paymentRows : [{ Message: "No payment rows for the selected filters." }]);
+      const paymentsSheet = XLSX.utils.json_to_sheet(
+        paymentRows.length
+          ? paymentRows
+          : [{
+              Message:
+                "No payment history is saved for the orders matching the selected filters. Order paid/pending totals are available in the Filtered Orders sheet.",
+            }]
+      );
       paymentsSheet["!cols"] = [
         { wch: 16 }, { wch: 30 }, { wch: 7 }, { wch: 16 },
         { wch: 18 }, { wch: 16 }, { wch: 22 }, { wch: 36 },
@@ -1573,7 +1602,12 @@ function CreateOrder() {
           "Pending Amount (Rs.)": getPendingAmount(order),
           "Payment Status": order.paymentStatus || "Not Received",
         }));
-        const companySheet = XLSX.utils.json_to_sheet(companyRows);
+        const companySheet = XLSX.utils.aoa_to_sheet([
+          [`Company: ${companyName}`],
+          [],
+          Object.keys(companyRows[0] || {}),
+          ...companyRows.map((row) => Object.values(row)),
+        ]);
         companySheet["!cols"] = [
           { wch: 7 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 16 },
           { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 16 },
@@ -3058,10 +3092,7 @@ function CreateOrder() {
                         </td>
 
                         <td>
-                          {order.companyId &&
-                          typeof order.companyId === "object"
-                            ? order.companyId.companyName || "-"
-                            : order.companyName || "-"}
+                          {getOrderCompanyName(order)}
                         </td>
 
                         <td>{order.phone}</td>
