@@ -1460,11 +1460,22 @@ function CreateOrder() {
 
     popup.document.write(`<!doctype html><html><head><title>Filtered Orders</title>
       <style>
-        body{font-family:Arial,sans-serif;padding:24px;color:#172033}h2{margin:0 0 6px}
-        .meta{color:#555;margin-bottom:16px;font-size:12px}.company-section{margin:22px 0;break-inside:avoid}.company-section h3{margin:0 0 5px;color:#17365d}.company-meta{font-size:11px;color:#555;margin-bottom:8px}table{width:100%;border-collapse:collapse;font-size:10px}
-        th,td{border:1px solid #d5dbe5;padding:7px;text-align:left}th{background:#eef3fa}
-        tfoot td{font-weight:bold;background:#f7f9fc}.totals{margin-top:14px;font-size:12px;display:flex;gap:24px}
-        @media print{body{padding:0}@page{size:landscape;margin:12mm}}
+        *{box-sizing:border-box;writing-mode:horizontal-tb!important;transform:none!important}
+        html,body{width:100%;min-height:100%;margin:0;padding:0;font-family:Arial,sans-serif;color:#172033;direction:ltr}
+        body{padding:18px;font-size:10px}
+        h2{margin:0 0 6px;font-size:20px;writing-mode:horizontal-tb!important}
+        .meta{color:#555;margin-bottom:14px;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+        .company-section{width:100%;margin:18px 0;break-inside:avoid;page-break-inside:avoid}
+        .company-section h3{margin:0 0 5px;color:#17365d;font-size:15px;writing-mode:horizontal-tb!important}
+        .company-meta{font-size:9px;color:#555;margin-bottom:7px;line-height:1.4}
+        table{width:100%;max-width:100%;table-layout:fixed;border-collapse:collapse;font-size:8px;writing-mode:horizontal-tb!important}
+        th,td{border:1px solid #d5dbe5;padding:5px 3px;text-align:left;vertical-align:top;white-space:normal;overflow-wrap:anywhere;word-break:normal;writing-mode:horizontal-tb!important}
+        th{background:#eef3fa;font-size:8px}
+        tfoot td{font-weight:bold;background:#f7f9fc}
+        .totals{margin-top:14px;font-size:10px;display:flex;flex-wrap:wrap;gap:8px 18px;line-height:1.5}
+        @page{size:A4 portrait;margin:10mm}
+        @media screen{body{max-width:210mm;margin:0 auto}}
+        @media print{html,body{width:auto;min-height:0;padding:0;margin:0}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.company-section{break-inside:avoid;page-break-inside:avoid}}
       </style></head><body>
       <h2>Orders Report</h2>
       <div class="meta">Status: ${escapeHtml(activeDeliveryStatus)} | Company: ${escapeHtml(companyFilter ? (companyFilterOptions.find(x => x.value === companyFilter)?.label || "Selected") : "All Companies")} | From: ${escapeHtml(fromDateFilter || "-")} | To: ${escapeHtml(toDateFilter || "-")} | Orders: ${filteredOrders.length}</div>
