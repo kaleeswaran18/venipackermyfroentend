@@ -1394,20 +1394,37 @@ function CreateOrder() {
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
       }[char]));
 
-    const rows = filteredOrders.map((order, index) => `
-      <tr>
-        <td>${index + 1}</td>
-        <td>${escapeHtml(order.orderNo)}</td>
-        <td>${escapeHtml(getOrderCompanyName(order))}</td>
-        <td>${escapeHtml(order.customerName)}</td>
-        <td>${escapeHtml(order.phone)}</td>
-        <td>${escapeHtml(formatDate(order.startDate))}</td>
-        <td>${escapeHtml(formatDate(order.endDate))}</td>
-        <td>${escapeHtml(getDeliveryStatus(order))}</td>
-        <td>₹ ${formatAmount(order.totalAmount)}</td>
-        <td>₹ ${formatAmount(getAlreadyPaidAmount(order))}</td>
-        <td>₹ ${formatAmount(getPendingAmount(order))}</td>
-      </tr>`).join("");
+    // Group the currently filtered result company-wise for the PDF report.
+    const ordersByCompany = new Map();
+    filteredOrders.forEach((order) => {
+      const companyName = getOrderCompanyName(order) || "Unknown Company";
+      if (!ordersByCompany.has(companyName)) ordersByCompany.set(companyName, []);
+      ordersByCompany.get(companyName).push(order);
+    });
+
+    const companySections = Array.from(ordersByCompany.entries()).map(([companyName, companyOrders]) => {
+      const rows = companyOrders.map((order, index) => `
+        <tr>
+          <td>${index + 1}</td>
+          <td>${escapeHtml(order.orderNo)}</td>
+          <td>${escapeHtml(order.customerName)}</td>
+          <td>${escapeHtml(order.phone)}</td>
+          <td>${escapeHtml(formatDate(order.startDate))}</td>
+          <td>${escapeHtml(formatDate(order.endDate))}</td>
+          <td>${escapeHtml(getDeliveryStatus(order))}</td>
+          <td>₹ ${formatAmount(order.totalAmount)}</td>
+          <td>₹ ${formatAmount(getAlreadyPaidAmount(order))}</td>
+          <td>₹ ${formatAmount(getPendingAmount(order))}</td>
+        </tr>`).join("");
+      const companyTotal = companyOrders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
+      const companyPaid = companyOrders.reduce((sum, order) => sum + getAlreadyPaidAmount(order), 0);
+      const companyPending = companyOrders.reduce((sum, order) => sum + getPendingAmount(order), 0);
+      return `<section class="company-section">
+        <h3>${escapeHtml(companyName)}</h3>
+        <div class="company-meta">${companyOrders.length} order(s) | Total: ₹ ${formatAmount(companyTotal)} | Paid: ₹ ${formatAmount(companyPaid)} | Pending: ₹ ${formatAmount(companyPending)}</div>
+        <table><thead><tr><th>S.No</th><th>Order No</th><th>Customer</th><th>Phone</th><th>Start Date</th><th>End Date</th><th>Delivery</th><th>Total</th><th>Paid</th><th>Pending</th></tr></thead><tbody>${rows}</tbody></table>
+      </section>`;
+    }).join("");
 
     const totalAmount = filteredOrders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
     const paidAmount = filteredOrders.reduce((sum, order) => sum + getAlreadyPaidAmount(order), 0);
@@ -1422,16 +1439,15 @@ function CreateOrder() {
     popup.document.write(`<!doctype html><html><head><title>Filtered Orders</title>
       <style>
         body{font-family:Arial,sans-serif;padding:24px;color:#172033}h2{margin:0 0 6px}
-        .meta{color:#555;margin-bottom:16px;font-size:12px}table{width:100%;border-collapse:collapse;font-size:10px}
+        .meta{color:#555;margin-bottom:16px;font-size:12px}.company-section{margin:22px 0;break-inside:avoid}.company-section h3{margin:0 0 5px;color:#17365d}.company-meta{font-size:11px;color:#555;margin-bottom:8px}table{width:100%;border-collapse:collapse;font-size:10px}
         th,td{border:1px solid #d5dbe5;padding:7px;text-align:left}th{background:#eef3fa}
         tfoot td{font-weight:bold;background:#f7f9fc}.totals{margin-top:14px;font-size:12px;display:flex;gap:24px}
         @media print{body{padding:0}@page{size:landscape;margin:12mm}}
       </style></head><body>
       <h2>Orders Report</h2>
       <div class="meta">Status: ${escapeHtml(activeDeliveryStatus)} | Company: ${escapeHtml(companyFilter ? (companyFilterOptions.find(x => x.value === companyFilter)?.label || "Selected") : "All Companies")} | From: ${escapeHtml(fromDateFilter || "-")} | To: ${escapeHtml(toDateFilter || "-")} | Orders: ${filteredOrders.length}</div>
-      <table><thead><tr><th>S.No</th><th>Order No</th><th>Company</th><th>Customer</th><th>Phone</th><th>Start Date</th><th>End Date</th><th>Delivery</th><th>Total</th><th>Paid</th><th>Pending</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-      <div class="totals"><span>Total: ₹ ${formatAmount(totalAmount)}</span><span>Paid: ₹ ${formatAmount(paidAmount)}</span><span>Pending: ₹ ${formatAmount(pendingAmount)}</span></div>
+      ${companySections}
+      <div class="totals"><span>Overall Total: ₹ ${formatAmount(totalAmount)}</span><span>Overall Paid: ₹ ${formatAmount(paidAmount)}</span><span>Overall Pending: ₹ ${formatAmount(pendingAmount)}</span></div>
       <script>window.onload=()=>{window.print();};<\/script></body></html>`);
     popup.document.close();
   };
@@ -1516,6 +1532,55 @@ function CreateOrder() {
       XLSX.utils.book_append_sheet(workbook, worksheet, "Filtered Orders");
       XLSX.utils.book_append_sheet(workbook, productsSheet, "Products");
       XLSX.utils.book_append_sheet(workbook, paymentsSheet, "Payments");
+
+      // Add one dedicated worksheet per company, based on the SAME active
+      // status/company/date filters. Keep summary sheets above for convenience.
+      const ordersGroupedByCompany = new Map();
+      filteredOrders.forEach((order) => {
+        const companyName = getOrderCompanyName(order) || "Unknown Company";
+        if (!ordersGroupedByCompany.has(companyName)) ordersGroupedByCompany.set(companyName, []);
+        ordersGroupedByCompany.get(companyName).push(order);
+      });
+
+      const usedSheetNames = new Set(["Filtered Orders", "Products", "Payments"]);
+      const makeUniqueSheetName = (rawName) => {
+        let base = String(rawName || "Company").replace(/[\\/?*\[\]:]/g, " ").trim().slice(0, 31) || "Company";
+        let candidate = base;
+        let counter = 2;
+        while (usedSheetNames.has(candidate)) {
+          const suffix = ` (${counter++})`;
+          candidate = `${base.slice(0, 31 - suffix.length)}${suffix}`;
+        }
+        usedSheetNames.add(candidate);
+        return candidate;
+      };
+
+      ordersGroupedByCompany.forEach((companyOrders, companyName) => {
+        const companyRows = companyOrders.map((order, index) => ({
+          "S.No": index + 1,
+          "Order No": order.orderNo || "-",
+          "Source": order.source || "-",
+          "Customer Name": order.customerName || "-",
+          "Phone": order.phone || "-",
+          "Assigned Location": order.assignedLocation?.name || order.assignedLocation || "-",
+          "Start Date": formatDate(order.startDate),
+          "End Date": formatDate(order.endDate),
+          "Delivery Status": getDeliveryStatus(order),
+          "Sub Total (Rs.)": Number(order.subTotal || 0),
+          "Tax (Rs.)": getOrderTax(order),
+          "Total Amount (Rs.)": Number(order.totalAmount || 0),
+          "Already Paid (Rs.)": getAlreadyPaidAmount(order),
+          "Pending Amount (Rs.)": getPendingAmount(order),
+          "Payment Status": order.paymentStatus || "Not Received",
+        }));
+        const companySheet = XLSX.utils.json_to_sheet(companyRows);
+        companySheet["!cols"] = [
+          { wch: 7 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 16 },
+          { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 16 },
+          { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 20 },
+        ];
+        XLSX.utils.book_append_sheet(workbook, companySheet, makeUniqueSheetName(companyName));
+      });
 
       const fileName = `orders_${activeDeliveryStatus.replace(/\s+/g, "_")}_${new Date().toISOString().slice(0, 10)}.xlsx`;
       XLSX.writeFile(workbook, fileName);
