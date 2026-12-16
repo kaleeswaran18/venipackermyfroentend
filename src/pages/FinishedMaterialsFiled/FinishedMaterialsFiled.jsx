@@ -54,6 +54,7 @@ function FinishedMaterialsFiled() {
   const [showAmountForm, setShowAmountForm] = useState(false);
   const [amountEditingId, setAmountEditingId] = useState(null);
   const [amountFormData, setAmountFormData] = useState({
+    mainCategoryId: "",
     categoryId: "",
     fieldNameId: "",
     amount: "",
@@ -410,18 +411,46 @@ function FinishedMaterialsFiled() {
     }));
   };
 
-  // Fields belonging to the selected finished-material category
-  // Only show product names whose parent category is M CITY.
-  const amountCategoryOptions = finishedMaterialProducts.filter(
-    (product) =>
-      String(product.categoryId?.name || "").trim().toUpperCase() === "M CITY"
+  // Main Category comes from GET /finished-materials.
+  // Category options are products belonging to the selected Main Category.
+  const selectedMainCategory = categories.find(
+    (category) =>
+      String(category._id) === String(amountFormData.mainCategoryId)
   );
+
+  const amountCategoryOptions = amountFormData.mainCategoryId
+    ? finishedMaterialProducts.filter((product) => {
+        const parentCategoryId =
+          product.categoryId?._id ||
+          product.categoryId?.id ||
+          product.categoryId;
+
+        return (
+          String(parentCategoryId) === String(amountFormData.mainCategoryId) &&
+          product.isActive !== false
+        );
+      })
+    : [];
 
   const filteredAmountCategoryOptions = amountCategoryOptions.filter((product) =>
     String(product.name || "")
       .toLowerCase()
       .includes(categorySearch.toLowerCase().trim())
   );
+
+  const handleMainCategoryChange = (e) => {
+    const mainCategoryId = e.target.value;
+
+    setAmountFormData((prev) => ({
+      ...prev,
+      mainCategoryId,
+      categoryId: "",
+      fieldNameId: "",
+    }));
+
+    setCategorySearch("");
+    setShowCategoryOptions(false);
+  };
 
   const handleAmountCategorySelect = (product) => {
     setAmountFormData((prev) => ({
@@ -433,13 +462,12 @@ function FinishedMaterialsFiled() {
     setShowCategoryOptions(false);
   };
 
-  const selectedAmountCategory = amountCategoryOptions.find(
+  const selectedAmountCategory = finishedMaterialProducts.find(
     (product) => String(product._id) === String(amountFormData.categoryId)
   );
 
-  // Category fields belong to the parent category (M CITY), not the product ID.
-  const selectedParentCategoryId =
-    selectedAmountCategory?.categoryId?._id || selectedAmountCategory?.categoryId;
+  // Field definitions are linked to the selected Main Category.
+  const selectedParentCategoryId = amountFormData.mainCategoryId;
 
   const amountCategoryFields = selectedParentCategoryId
     ? categoryFields.filter((item) => {
@@ -448,12 +476,18 @@ function FinishedMaterialsFiled() {
           item.categoryId ||
           item.category?._id ||
           item.category;
+
         return String(fieldCategoryId) === String(selectedParentCategoryId);
       })
     : [];
 
   const handleAddAmount = () => {
-    setAmountFormData({ categoryId: "", fieldNameId: "", amount: "" });
+    setAmountFormData({
+      mainCategoryId: "",
+      categoryId: "",
+      fieldNameId: "",
+      amount: "",
+    });
     setCategorySearch("");
     setShowCategoryOptions(false);
     setAmountEditingId(null);
@@ -463,7 +497,12 @@ function FinishedMaterialsFiled() {
   const closeAmountForm = () => {
     setShowAmountForm(false);
     setAmountEditingId(null);
-    setAmountFormData({ categoryId: "", fieldNameId: "", amount: "" });
+    setAmountFormData({
+      mainCategoryId: "",
+      categoryId: "",
+      fieldNameId: "",
+      amount: "",
+    });
     setCategorySearch("");
     setShowCategoryOptions(false);
   };
@@ -475,7 +514,7 @@ function FinishedMaterialsFiled() {
     const fieldNameId = amountFormData.fieldNameId;
     const amountValue = amountFormData.amount;
 
-    if (!categoryId || !fieldNameId || amountValue === "") {
+    if (!amountFormData.mainCategoryId || !categoryId || !fieldNameId || amountValue === "") {
       showToast("error", "Required Fields", "Please fill all required fields.");
       return;
     }
@@ -533,7 +572,18 @@ function FinishedMaterialsFiled() {
       )?.name ||
       "";
 
+    const selectedProduct = finishedMaterialProducts.find(
+      (product) => String(product._id) === String(categoryId)
+    );
+
+    const mainCategoryId =
+      selectedProduct?.categoryId?._id ||
+      selectedProduct?.categoryId?.id ||
+      selectedProduct?.categoryId ||
+      "";
+
     setAmountFormData({
+      mainCategoryId: String(mainCategoryId),
       categoryId: String(categoryId),
       fieldNameId: String(fieldNameId),
       amount: getAmountValue(item.amount),
@@ -976,6 +1026,23 @@ function FinishedMaterialsFiled() {
               <form onSubmit={handleAmountSubmit}>
                 <div className="form-grid">
                   <div className="form-group">
+                    <label>Main Category <span>*</span></label>
+                    <select
+                      name="mainCategoryId"
+                      value={amountFormData.mainCategoryId}
+                      onChange={handleMainCategoryChange}
+                      required
+                    >
+                      <option value="">Select main category</option>
+                      {categories.map((category) => (
+                        <option key={category._id} value={category._id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group">
                     <label>Category <span>*</span></label>
                     <div className="amount-category-search" style={{ position: "relative" }}>
                       <input
@@ -991,8 +1058,13 @@ function FinishedMaterialsFiled() {
                           }));
                         }}
                         onFocus={() => setShowCategoryOptions(true)}
-                        placeholder="Search category..."
+                        placeholder={
+                          amountFormData.mainCategoryId
+                            ? "Search category..."
+                            : "Select main category first"
+                        }
                         autoComplete="off"
+                        disabled={!amountFormData.mainCategoryId}
                         required={!amountFormData.categoryId}
                       />
 
@@ -1038,7 +1110,9 @@ function FinishedMaterialsFiled() {
                             ))
                           ) : (
                             <div style={{ padding: "10px 12px", color: "#6b7280" }}>
-                              No categories found
+                              {amountFormData.mainCategoryId
+                                ? "No categories found"
+                                : "Select main category first"}
                             </div>
                           )}
                         </div>
