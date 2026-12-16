@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BulkAttendance from "./BulkAttendance";
 
 import {
   CalendarDays,
@@ -278,6 +279,11 @@ function EmployeeAttendance() {
   const [saving, setSaving] =
     useState(false);
 
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  // Date selected for bulk attendance (today or any previous date)
+  const [bulkDate, setBulkDate] = useState(null);
+
   const [toast, setToast] = useState({
     show: false,
     type: "",
@@ -339,6 +345,21 @@ function EmployeeAttendance() {
   );
 
   const todayKey = getDayKey(today);
+
+
+  /* =========================================================
+     BULK ATTENDANCE
+  ========================================================= */
+
+  const openBulk = (date) => {
+    setBulkDate(getDateOnly(date));
+    setBulkOpen(true);
+  };
+
+  const closeBulk = () => {
+    setBulkOpen(false);
+    setBulkDate(null);
+  };
 
 
   /* =========================================================
@@ -1362,6 +1383,18 @@ const currentWeekAttendance = useMemo(() => {
                 Today
               </button>
 
+              {isTodayView && (
+                <button
+                  type="button"
+                  className="today-btn"
+                  onClick={() => openBulk(today)}
+                  disabled={loading}
+                >
+                  <Users size={17} />
+                  Bulk Attendance
+                </button>
+              )}
+
             </div>
 
 
@@ -1545,6 +1578,11 @@ const currentWeekAttendance = useMemo(() => {
                           )
                         ];
 
+                        // Bulk allowed only for today and previous dates
+                        const canBulk =
+                          getDateOnly(date).getTime() <=
+                          today.getTime();
+
                         return (
                           <th key={day.key}>
                             <span>{day.label}</span>
@@ -1554,6 +1592,26 @@ const currentWeekAttendance = useMemo(() => {
                                 month: "short",
                               })}
                             </small>
+
+                            {canBulk && (
+                              <button
+                                type="button"
+                                className="view-attendance-btn"
+                                style={{
+                                  marginTop: "4px",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: "4px",
+                                }}
+                                title={`Bulk attendance for ${formatDate(date)}`}
+                                onClick={() => openBulk(date)}
+                                disabled={loading}
+                              >
+                                <Users size={12} />
+                                Bulk
+                              </button>
+                            )}
                           </th>
                         );
                       })
@@ -3053,6 +3111,34 @@ const currentWeekAttendance = useMemo(() => {
 
       )}
 
+
+      {/* =========================================================
+          BULK ATTENDANCE (TODAY OR PREVIOUS DATE)
+      ========================================================= */}
+
+      {bulkOpen && bulkDate && (
+        <BulkAttendance
+          employees={filteredEmployees}
+          date={formatDateKey(bulkDate)}
+          dayKey={getDayKey(bulkDate)}
+          locationId={location}
+          locationName={selectedLocationName}
+          locations={locations}
+          categories={WORK_CATEGORIES}
+          defaultTimes={getDefaultPunchTimes(location)}
+          weekId={currentWeekAttendance?._id}
+          onClose={closeBulk}
+          onDone={async (saved, failed) => {
+            closeBulk();
+            await loadPageData();
+            showToast(
+              failed.length ? "error" : "success",
+              failed.length ? "Some Failed" : "Attendance Saved",
+              failed.length ? failed.join(", ") : `${saved} employees saved.`
+            );
+          }}
+        />
+      )}
 
       {/* =========================================================
           TOAST
