@@ -30,6 +30,7 @@
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 24px;
+  flex-wrap: wrap;
 }
 
 .nail-packing-page-header h1 {
@@ -67,6 +68,7 @@
   flex-direction: column;
   gap: 8px;
   min-width: 180px;
+  flex: 1;
 }
 
 .nail-packing-filter-group label {
@@ -75,7 +77,8 @@
   font-weight: 600;
 }
 
-.nail-packing-filter-group select {
+.nail-packing-filter-group select,
+.nail-packing-filter-group input {
   width: 100%;
   height: 42px;
   padding: 0 12px;
@@ -86,11 +89,19 @@
   outline: none;
   font-size: 14px;
   cursor: pointer;
-  transition: border-color 0.2s;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
-.nail-packing-filter-group select:focus {
+.nail-packing-filter-group select:focus,
+.nail-packing-filter-group input:focus {
   border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+}
+
+.nail-packing-filter-group select:disabled,
+.nail-packing-filter-group input:disabled {
+  background: #f1f5f9;
+  cursor: not-allowed;
 }
 
 /* =========================================
@@ -99,6 +110,7 @@
 
 .nail-packing-table-card {
   width: 100%;
+  margin-bottom: 22px;
   background: #ffffff;
   border: 1px solid #e8edf4;
   border-radius: 12px;
@@ -110,6 +122,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 20px 22px;
   border-bottom: 1px solid #edf0f5;
 }
@@ -196,7 +209,7 @@
 }
 
 /* =========================================
-   MONTHLY TOTAL
+   TABLE FOOTER
 ========================================= */
 
 .nail-packing-table tfoot {
@@ -212,7 +225,7 @@
 }
 
 /* =========================================
-   EDIT BUTTON
+   BUTTONS
 ========================================= */
 
 .nail-packing-edit-btn {
@@ -220,6 +233,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 34px;
   padding: 7px 11px;
   color: #2563eb;
   background: #eff6ff;
@@ -237,6 +251,53 @@
   border-color: #2563eb;
 }
 
+.nail-packing-edit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nail-packing-cancel-btn,
+.nail-packing-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 105px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.nail-packing-cancel-btn {
+  color: #475569;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+}
+
+.nail-packing-cancel-btn:hover {
+  background: #f1f5f9;
+}
+
+.nail-packing-save-btn {
+  color: #ffffff;
+  background: #2563eb;
+  border: 1px solid #2563eb;
+}
+
+.nail-packing-save-btn:hover {
+  background: #1d4ed8;
+}
+
+.nail-packing-save-btn:disabled,
+.nail-packing-cancel-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* =========================================
    EMPTY STATE
 ========================================= */
@@ -249,7 +310,148 @@
 }
 
 /* =========================================
-   EDIT MODAL
+   CREATE / UPDATE FORM
+========================================= */
+
+.nail-packing-table-card form {
+  padding-bottom: 4px;
+}
+
+.nail-packing-table-card form > .nail-packing-filter-card {
+  margin: 20px;
+}
+
+.nail-packing-table-card form .nail-packing-filter-card h3 {
+  width: 100%;
+  margin-bottom: 4px;
+  color: #1e293b;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* =========================================
+   PRODUCT SELECT
+========================================= */
+
+.nail-packing-table-card form select {
+  min-height: 42px;
+  padding: 0 12px;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #dbe2ea;
+  border-radius: 7px;
+  outline: none;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.nail-packing-table-card form select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+}
+
+.nail-packing-table-card form select:disabled {
+  background: #f1f5f9;
+  cursor: not-allowed;
+}
+
+/* =========================================
+   PRODUCT FIELD CARDS
+========================================= */
+
+.nail-packing-edit-products {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 22px;
+}
+
+.nail-packing-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nail-packing-edit-row label,
+.nail-packing-form-group label {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nail-packing-edit-row input,
+.nail-packing-form-group input,
+.nail-packing-form-group textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #dbe2ea;
+  border-radius: 7px;
+  outline: none;
+  font-size: 14px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.nail-packing-edit-row input,
+.nail-packing-form-group input {
+  height: 42px;
+}
+
+.nail-packing-edit-row input:focus,
+.nail-packing-form-group input:focus,
+.nail-packing-form-group textarea:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+}
+
+/* =========================================
+   PRODUCT REMOVE BUTTON
+========================================= */
+
+.nail-packing-edit-row button {
+  flex-shrink: 0;
+}
+
+.nail-packing-edit-row button:hover {
+  background: #fecaca !important;
+}
+
+/* =========================================
+   REMARKS
+========================================= */
+
+.nail-packing-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 22px 22px;
+}
+
+.nail-packing-form-group textarea {
+  min-height: 85px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+/* =========================================
+   FORM ACTIONS
+========================================= */
+
+.nail-packing-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 22px;
+  background: #f8fafc;
+  border-top: 1px solid #edf0f5;
+}
+
+/* =========================================
+   VIEW / EDIT MODAL
 ========================================= */
 
 .nail-packing-modal-overlay {
@@ -288,11 +490,15 @@
 }
 
 .nail-packing-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 15px;
   padding: 20px 22px;
+  background: #ffffff;
   border-bottom: 1px solid #edf0f5;
 }
 
@@ -315,6 +521,7 @@
   justify-content: center;
   width: 34px;
   height: 34px;
+  flex-shrink: 0;
   color: #64748b;
   background: #f1f5f9;
   border: none;
@@ -328,120 +535,94 @@
 }
 
 /* =========================================
-   EDIT PRODUCTS
+   VIEW DETAILS
 ========================================= */
 
-.nail-packing-edit-products {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  padding: 22px;
+.nail-packing-modal > div:not(.nail-packing-modal-header):not(.nail-packing-form-actions) {
+  overflow-wrap: anywhere;
 }
 
-.nail-packing-edit-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.nail-packing-edit-row label,
-.nail-packing-form-group label {
-  color: #475569;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.nail-packing-edit-row input,
-.nail-packing-form-group textarea {
-  width: 100%;
-  padding: 11px 12px;
+.nail-packing-modal strong {
   color: #334155;
-  background: #ffffff;
-  border: 1px solid #dbe2ea;
-  border-radius: 7px;
-  outline: none;
-  font-size: 14px;
-  transition: border-color 0.2s;
+  font-size: 13px;
 }
 
-.nail-packing-edit-row input {
-  height: 42px;
-}
-
-.nail-packing-edit-row input:focus,
-.nail-packing-form-group textarea:focus {
-  border-color: #2563eb;
+.nail-packing-modal p {
+  color: #64748b;
+  font-size: 13px;
 }
 
 /* =========================================
-   REMARKS
+   TOAST
 ========================================= */
 
-.nail-packing-form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 22px 22px;
-}
-
-.nail-packing-form-group textarea {
-  min-height: 85px;
-  resize: vertical;
-  font-family: inherit;
-}
-
-/* =========================================
-   FORM ACTIONS
-========================================= */
-
-.nail-packing-form-actions {
+.location-toast {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2000;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 16px 22px;
-  background: #f8fafc;
-  border-top: 1px solid #edf0f5;
+  gap: 12px;
+  width: min(390px, calc(100vw - 30px));
+  padding: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
 }
 
-.nail-packing-cancel-btn,
-.nail-packing-save-btn {
-  display: inline-flex;
+.location-toast-success {
+  border-left: 4px solid #16a34a;
+}
+
+.location-toast-error {
+  border-left: 4px solid #dc2626;
+}
+
+.location-toast-icon {
+  display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 105px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+.location-toast-success .location-toast-icon {
+  color: #16a34a;
+}
+
+.location-toast-error .location-toast-icon {
+  color: #dc2626;
+}
+
+.location-toast-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.location-toast-content strong {
+  color: #1e293b;
   font-size: 13px;
-  font-weight: 600;
+}
+
+.location-toast-content span {
+  color: #64748b;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.location-toast-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #64748b;
+  background: transparent;
+  border: none;
   cursor: pointer;
-  transition: all 0.2s;
-}
-
-.nail-packing-cancel-btn {
-  color: #475569;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-}
-
-.nail-packing-cancel-btn:hover {
-  background: #f1f5f9;
-}
-
-.nail-packing-save-btn {
-  color: #ffffff;
-  background: #2563eb;
-  border: 1px solid #2563eb;
-}
-
-.nail-packing-save-btn:hover {
-  background: #1d4ed8;
-}
-
-.nail-packing-save-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 /* =========================================
@@ -461,6 +642,10 @@
 
   .nail-packing-content {
     padding: 16px;
+  }
+
+  .nail-packing-page-header {
+    align-items: flex-start;
   }
 
   .nail-packing-page-header h1 {
@@ -483,6 +668,10 @@
   .nail-packing-modal {
     max-width: 100%;
   }
+
+  .nail-packing-table-header {
+    padding: 16px;
+  }
 }
 
 @media (max-width: 480px) {
@@ -490,8 +679,25 @@
     padding: 12px;
   }
 
+  .nail-packing-page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nail-packing-page-header > div:last-child {
+    width: 100%;
+  }
+
+  .nail-packing-page-header > div:last-child button {
+    flex: 1;
+  }
+
   .nail-packing-table-header {
-    padding: 16px;
+    padding: 14px;
+  }
+
+  .nail-packing-table-header h2 {
+    font-size: 15px;
   }
 
   .nail-packing-form-actions {
@@ -508,5 +714,13 @@
 
   .nail-packing-form-group {
     padding: 0 16px 16px;
+  }
+
+  .nail-packing-modal-overlay {
+    padding: 10px;
+  }
+
+  .nail-packing-modal {
+    max-height: 95vh;
   }
 }

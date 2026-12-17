@@ -1,40 +1,131 @@
+
 import { useEffect, useMemo, useState } from "react";
 import {
+  Plus,
   Pencil,
+  Eye,
   X,
-  CheckCircle,
-  AlertCircle,
+  Trash2,
+  RefreshCw,
   Download,
   FileSpreadsheet,
+  CheckCircle,
+  AlertCircle,
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
 
 import api from "../../api/axios";
-
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 
 import "./NailPacking.css";
 
+const CATEGORY_OPTIONS = [
+  {
+    label: "M CITY",
+    value: "Mcity",
+    categoryId: "6b014311820d58c243b10adb",
+  },
+  {
+    label: "OTHERS COMPANY",
+    value: "OtherCompany",
+    categoryId: "6b01431f820d58c243b10adc",
+  },
+];
+
+const getId = (value) => {
+  if (!value) return "";
+  return typeof value === "object" ? value._id || "" : value;
+};
+
+const getValuesObject = (values) => {
+  if (!values) return {};
+  if (values instanceof Map) return Object.fromEntries(values);
+  return { ...values };
+};
+
+const getCompanyName = (company) => {
+  if (!company) return "-";
+  if (typeof company === "string") return company;
+
+  return (
+    company.companyName ||
+    company.name ||
+    company.title ||
+    "-"
+  );
+};
+
+const getProductName = (product) => {
+  if (!product) return "Product";
+  if (typeof product === "string") return product;
+
+  return (
+    product.name ||
+    product.productId?.name ||
+    "Product"
+  );
+};
+
+const getDateValue = (date) => {
+  if (!date) return "";
+
+  const parsed = new Date(date);
+
+  if (Number.isNaN(parsed.getTime())) return "";
+
+  return [
+    parsed.getUTCFullYear(),
+    String(parsed.getUTCMonth() + 1).padStart(2, "0"),
+    String(parsed.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+};
+
+const formatDate = (date) => {
+  if (!date) return "-";
+
+  return new Date(date).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+};
+
 function NailPacking() {
   const today = new Date();
+  const todayString = getDateValue(today);
 
-  const [month, setMonth] = useState(today.getMonth() + 1);
-  const [year, setYear] = useState(today.getFullYear());
+  const [companies, setCompanies] = useState([]);
+  const [productStocks, setProductStocks] = useState([]);
+  const [records, setRecords] = useState([]);
 
-  const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [masterLoading, setMasterLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const [showEditForm, setShowEditForm] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [viewRecord, setViewRecord] = useState(null);
+  const [showForm, setShowForm] = useState(false);
+
+  const [filters, setFilters] = useState({
+    categoryType: "",
+    companyId: "",
+    fromDate: "",
+    toDate: "",
+  });
 
   const [formData, setFormData] = useState({
+    date: todayString,
+    categoryType: "",
+    companyId: "",
     products: [],
     remarks: "",
   });
+
+  const [selectedProductId, setSelectedProductId] = useState("");
 
   const [toast, setToast] = useState({
     show: false,
@@ -48,7 +139,12 @@ function NailPacking() {
   // =====================================
 
   const showToast = (type, title, message) => {
-    setToast({ show: true, type, title, message });
+    setToast({
+      show: true,
+      type,
+      title,
+      message,
+    });
 
     setTimeout(() => {
       setToast({
@@ -70,18 +166,56 @@ function NailPacking() {
   };
 
   // =====================================
-  // GET MONTHLY REPORT
+  // GET MASTER DATA
   // =====================================
 
-  const getNailPackingReport = async () => {
+  const getMasterData = async () => {
+    try {
+      setMasterLoading(true);
+
+      const [
+        companyResponse,
+        productStockResponse,
+      ] = await Promise.all([
+        api.get("/company"),
+        api.get("/finished-material-product-stock"),
+      ]);
+
+      const companyData = companyResponse.data?.data || [];
+      const stockData = productStockResponse.data?.data || [];
+
+      setCompanies(
+        companyData.filter((company) => company.isActive !== false)
+      );
+
+      setProductStocks(stockData);
+    } catch (error) {
+      console.error("Master data error:", error);
+
+      showToast(
+        "error",
+        "Error",
+        error.response?.data?.message ||
+          "Failed to load company and product details."
+      );
+    } finally {
+      setMasterLoading(false);
+    }
+  };
+
+  // =====================================
+  // GET ALL NAIL PACKING
+  // =====================================
+
+  const getAllNailPacking = async () => {
     try {
       setLoading(true);
 
-      const response = await api.get("/nail-packing", {
-        params: { month, year },
-      });
+      const response = await api.get("/nail-packing");
 
-      setReport(response.data.data || null);
+      const data = response.data?.data || [];
+
+      setRecords(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error("Get nail packing error:", error);
 
@@ -89,7 +223,7 @@ function NailPacking() {
         "error",
         "Error",
         error.response?.data?.message ||
-          "Failed to fetch nail packing report."
+          "Failed to fetch nail packing records."
       );
     } finally {
       setLoading(false);
@@ -97,336 +231,461 @@ function NailPacking() {
   };
 
   useEffect(() => {
-    getNailPackingReport();
-  }, [month, year]);
+    getMasterData();
+    getAllNailPacking();
+  }, []);
 
   // =====================================
-  // MONTH OPTIONS
+  // CATEGORY PRODUCT OPTIONS
+  // Group duplicate products from locations
   // =====================================
 
-  const monthOptions = [
-    "January", "February", "March", "April",
-    "May", "June", "July", "August",
-    "September", "October", "November", "December",
-  ];
+  const productOptions = useMemo(() => {
+    if (!formData.categoryType) return [];
 
-  const yearOptions = Array.from(
-    { length: 5 },
-    (_, index) => today.getFullYear() - index
-  );
-
-  // =====================================
-  // GET VISIBLE DATES
-  // =====================================
-
-  const visibleEntries = useMemo(() => {
-    if (!report?.dailyEntries) return [];
-
-    return report.dailyEntries.filter((entry) => {
-      const date = new Date(entry.date);
-
-      return (
-        date.getUTCFullYear() < today.getFullYear() ||
-        (
-          date.getUTCFullYear() === today.getFullYear() &&
-          date.getUTCMonth() + 1 < today.getMonth() + 1
-        ) ||
-        (
-          date.getUTCFullYear() === today.getFullYear() &&
-          date.getUTCMonth() + 1 === today.getMonth() + 1 &&
-          date.getUTCDate() <= today.getDate()
-        )
-      );
-    });
-  }, [report]);
-
-  // =====================================
-  // PRODUCT ID HELPER
-  // =====================================
-
-  const getProductId = (product) => {
-    return product?._id || product?.productId?._id || product?.productId;
-  };
-
-  const getProductName = (product) => {
-    return product?.name || product?.productId?.name || "Product";
-  };
-
-  // =====================================
-  // DAILY TOTAL
-  // =====================================
-
-  const getDayTotal = (entry) => {
-    return (entry.products || []).reduce(
-      (total, item) => total + Number(item.quantity || 0),
-      0
+    const selectedCategory = CATEGORY_OPTIONS.find(
+      (category) => category.value === formData.categoryType
     );
-  };
 
-  // =====================================
-  // MONTHLY PRODUCT TOTAL
-  // =====================================
+    if (!selectedCategory) return [];
 
-  const getMonthlyProductTotal = (productId) => {
-    return visibleEntries.reduce((total, entry) => {
-      const item = entry.products?.find(
-        (product) => getProductId(product) === productId
+    const groupedProducts = new Map();
+
+    productStocks.forEach((stock) => {
+      const stockCategoryId = getId(stock.categoryId);
+
+      if (stockCategoryId !== selectedCategory.categoryId) {
+        return;
+      }
+
+      const productId = getId(stock.productId);
+
+      if (!productId) return;
+
+      const productName =
+        stock.productId?.name || "Product";
+
+      const fieldNames = Object.keys(
+        getValuesObject(stock.values)
       );
 
-      return total + Number(item?.quantity || 0);
-    }, 0);
-  };
+      if (!groupedProducts.has(productId)) {
+        groupedProducts.set(productId, {
+          productId,
+          name: productName,
+          fields: [],
+        });
+      }
 
-  const monthlyTotal = visibleEntries.reduce(
-    (total, entry) => total + getDayTotal(entry),
-    0
-  );
+      const existing = groupedProducts.get(productId);
 
-  // =====================================
-  // DATE FORMAT
-  // =====================================
-
-  const formatDate = (date) => {
-    return new Date(date).toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
+      fieldNames.forEach((field) => {
+        if (!existing.fields.includes(field)) {
+          existing.fields.push(field);
+        }
+      });
     });
-  };
 
-  const getDateKey = (date) => {
-    return new Date(date).toISOString().slice(0, 10);
+    return Array.from(groupedProducts.values()).sort(
+      (a, b) => a.name.localeCompare(b.name)
+    );
+  }, [productStocks, formData.categoryType]);
+
+  // =====================================
+  // FILTERED RECORDS
+  // =====================================
+
+  const filteredRecords = useMemo(() => {
+    return records.filter((record) => {
+      if (
+        filters.categoryType &&
+        record.categoryType !== filters.categoryType
+      ) {
+        return false;
+      }
+
+      if (
+        filters.companyId &&
+        getId(record.companyId) !== filters.companyId
+      ) {
+        return false;
+      }
+
+      const recordDate = getDateValue(record.date);
+
+      if (
+        filters.fromDate &&
+        recordDate < filters.fromDate
+      ) {
+        return false;
+      }
+
+      if (
+        filters.toDate &&
+        recordDate > filters.toDate
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [records, filters]);
+
+  // =====================================
+  // RESET FORM
+  // =====================================
+
+  const resetForm = () => {
+    setFormData({
+      date: todayString,
+      categoryType: "",
+      companyId: "",
+      products: [],
+      remarks: "",
+    });
+
+    setSelectedProductId("");
+    setEditingId(null);
+    setShowForm(false);
   };
 
   // =====================================
-  // DOWNLOAD HELPERS (PDF / EXCEL)
-  // Exports the monthly report shown in the table
+  // OPEN CREATE FORM
   // =====================================
 
-  const getExportTitle = () => "Nail Packing Report";
+  const handleCreate = () => {
+    resetForm();
+    setShowForm(true);
+  };
 
-  const getExportInfoLines = () => [
-    `Month: ${monthOptions[month - 1]} ${year}`,
-    `Total Days: ${visibleEntries.length}`,
-    `Monthly Total: ${monthlyTotal}`,
-  ];
+  // =====================================
+  // CATEGORY CHANGE
+  // =====================================
 
-  const getExportHeader = () => [
-    "Date",
-    ...(report?.products || []).map((product) => getProductName(product)),
-    "Day Wise Total",
-    "Remarks",
-  ];
+  const handleCategoryChange = (value) => {
+    setFormData((current) => ({
+      ...current,
+      categoryType: value,
+      products: [],
+    }));
 
-  const getExportRows = () =>
-    visibleEntries.map((entry) => [
-      formatDate(entry.date),
-      ...(report?.products || []).map((product) => {
-        const productId = getProductId(product);
-        const item = entry.products?.find(
-          (value) => getProductId(value) === productId
-        );
-        return Number(item?.quantity || 0);
+    setSelectedProductId("");
+  };
+
+  // =====================================
+  // ADD PRODUCT
+  // =====================================
+
+  const handleAddProduct = () => {
+    if (!selectedProductId) {
+      showToast(
+        "error",
+        "Select Product",
+        "Please select a product."
+      );
+      return;
+    }
+
+    const selectedProduct = productOptions.find(
+      (product) => product.productId === selectedProductId
+    );
+
+    if (!selectedProduct) return;
+
+    const alreadyAdded = formData.products.some(
+      (product) => product.productId === selectedProductId
+    );
+
+    if (alreadyAdded) {
+      showToast(
+        "error",
+        "Already Added",
+        "This product is already added."
+      );
+      return;
+    }
+
+    const values = {};
+
+    selectedProduct.fields.forEach((field) => {
+      values[field] = 0;
+    });
+
+    setFormData((current) => ({
+      ...current,
+      products: [
+        ...current.products,
+        {
+          productId: selectedProduct.productId,
+          productName: selectedProduct.name,
+          fields: selectedProduct.fields,
+          values,
+        },
+      ],
+    }));
+
+    setSelectedProductId("");
+  };
+
+  // =====================================
+  // REMOVE PRODUCT
+  // =====================================
+
+  const handleRemoveProduct = (productId) => {
+    setFormData((current) => ({
+      ...current,
+      products: current.products.filter(
+        (product) => product.productId !== productId
+      ),
+    }));
+  };
+
+  // =====================================
+  // DYNAMIC FIELD CHANGE
+  // =====================================
+
+  const handleFieldChange = (
+    productId,
+    fieldName,
+    value
+  ) => {
+    if (value !== "" && Number(value) < 0) return;
+
+    setFormData((current) => ({
+      ...current,
+      products: current.products.map((product) => {
+        if (product.productId !== productId) {
+          return product;
+        }
+
+        return {
+          ...product,
+          values: {
+            ...product.values,
+            [fieldName]: value === "" ? "" : Number(value),
+          },
+        };
       }),
-      getDayTotal(entry),
-      entry.remarks || "-",
-    ]);
-
-  const getExportFooterRow = () => [
-    "Monthly Total",
-    ...(report?.products || []).map((product) =>
-      getMonthlyProductTotal(getProductId(product))
-    ),
-    monthlyTotal,
-    "-",
-  ];
-
-  const getExportFileName = (extension) =>
-    `nail-packing_${monthOptions[month - 1]}-${year}.${extension}`;
-
-  const handleDownloadPDF = () => {
-    if (visibleEntries.length === 0) {
-      showToast("error", "No Records", "There are no records to export.");
-      return;
-    }
-
-    const doc = new jsPDF({
-      orientation: "landscape",
-      unit: "pt",
-      format: "a4",
-    });
-
-    // Title
-    doc.setFontSize(16);
-    doc.setFont("helvetica", "bold");
-    doc.text(getExportTitle(), 40, 40);
-
-    // Info lines
-    doc.setFontSize(10);
-    doc.setFont("helvetica", "normal");
-
-    const infoLines = getExportInfoLines();
-
-    infoLines.forEach((line, index) => {
-      doc.text(line, 40, 60 + index * 15);
-    });
-
-    autoTable(doc, {
-      startY: 60 + infoLines.length * 15 + 10,
-      head: [getExportHeader()],
-      body: getExportRows(),
-      foot: [getExportFooterRow()],
-      showFoot: "lastPage",
-      theme: "grid",
-      styles: { fontSize: 8, cellPadding: 4 },
-      headStyles: { fillColor: [37, 99, 235], textColor: 255 },
-      footStyles: {
-        fillColor: [241, 245, 249],
-        textColor: 20,
-        fontStyle: "bold",
-      },
-      didDrawPage: (data) => {
-        doc.setFontSize(8);
-        doc.text(
-          `Page ${data.pageNumber}`,
-          doc.internal.pageSize.getWidth() - 70,
-          doc.internal.pageSize.getHeight() - 20
-        );
-      },
-    });
-
-    doc.save(getExportFileName("pdf"));
-  };
-
-  const handleDownloadExcel = () => {
-    if (visibleEntries.length === 0) {
-      showToast("error", "No Records", "There are no records to export.");
-      return;
-    }
-
-    const header = getExportHeader();
-
-    const sheetData = [
-      [getExportTitle()],
-      ...getExportInfoLines().map((line) => [line]),
-      [],
-      header,
-      ...getExportRows(),
-      getExportFooterRow(),
-    ];
-
-    const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
-
-    const productCount = report?.products?.length || 0;
-
-    worksheet["!cols"] = [
-      { wch: 16 },
-      ...Array.from({ length: productCount }, () => ({ wch: 14 })),
-      { wch: 16 },
-      { wch: 36 },
-    ];
-
-    worksheet["!merges"] = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } },
-    ];
-
-    const workbook = XLSX.utils.book_new();
-
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Nail Packing");
-
-    XLSX.writeFile(workbook, getExportFileName("xlsx"));
+    }));
   };
 
   // =====================================
   // OPEN EDIT FORM
   // =====================================
 
-  const handleEdit = (entry) => {
-    setSelectedDate(getDateKey(entry.date));
+  const handleEdit = async (record) => {
+    try {
+      setLoading(true);
 
-    setFormData({
-      products: (report.products || []).map((product) => {
-        const productId = getProductId(product);
+      const response = await api.get(
+        `/nail-packing/${record._id}`
+      );
 
-        const existing = entry.products?.find(
-          (item) => getProductId(item) === productId
-        );
+      const data = response.data?.data;
 
-        return {
-          productId,
-          quantity: Number(existing?.quantity || 0),
-        };
-      }),
-      remarks: entry.remarks || "",
-    });
+      if (!data) {
+        throw new Error("Record not found.");
+      }
 
-    setShowEditForm(true);
-  };
+      const selectedCategory = CATEGORY_OPTIONS.find(
+        (category) => category.value === data.categoryType
+      );
 
-  // =====================================
-  // QUANTITY CHANGE
-  // =====================================
+      const mappedProducts = (data.products || []).map(
+        (item) => {
+          const productId = getId(item.productId);
 
-  const handleQuantityChange = (productId, value) => {
-    if (value !== "" && Number(value) < 0) return;
+          const masterProduct = productStocks.find(
+            (stock) => getId(stock.productId) === productId
+          );
 
-    setFormData((current) => ({
-      ...current,
-      products: current.products.map((product) =>
-        product.productId === productId
-          ? {
-              ...product,
-              quantity: value === "" ? "" : Number(value),
+          const optionProduct = productOptions.find(
+            (product) => product.productId === productId
+          );
+
+          const values = getValuesObject(item.values);
+
+          const fields = Array.from(
+            new Set([
+              ...(optionProduct?.fields || []),
+              ...Object.keys(values),
+            ])
+          );
+
+          fields.forEach((field) => {
+            if (values[field] === undefined) {
+              values[field] = 0;
             }
-          : product
-      ),
-    }));
+          });
+
+          return {
+            productId,
+            productName:
+              item.productId?.name ||
+              masterProduct?.productId?.name ||
+              "Product",
+            fields,
+            values,
+          };
+        }
+      );
+
+      setEditingId(data._id);
+
+      setFormData({
+        date: getDateValue(data.date),
+        categoryType: data.categoryType,
+        companyId: getId(data.companyId),
+        products: mappedProducts,
+        remarks: data.remarks || "",
+      });
+
+      setSelectedProductId("");
+      setShowForm(true);
+    } catch (error) {
+      console.error("Get record details error:", error);
+
+      showToast(
+        "error",
+        "Error",
+        error.response?.data?.message ||
+          error.message ||
+          "Failed to load record details."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   // =====================================
-  // SAVE DAILY ENTRY
+  // VIEW DETAILS BY ID
+  // =====================================
+
+  const handleView = async (record) => {
+    try {
+      setLoading(true);
+
+      const response = await api.get(
+        `/nail-packing/${record._id}`
+      );
+
+      setViewRecord(response.data?.data || null);
+    } catch (error) {
+      console.error("Get details error:", error);
+
+      showToast(
+        "error",
+        "Error",
+        error.response?.data?.message ||
+          "Failed to fetch record details."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // =====================================
+  // FORM SUBMIT - CREATE / UPDATE
   // =====================================
 
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (!report?._id || !selectedDate) return;
+    if (!formData.date) {
+      showToast("error", "Required", "Please select a date.");
+      return;
+    }
+
+    if (!formData.categoryType) {
+      showToast("error", "Required", "Please select a category.");
+      return;
+    }
+
+    if (!formData.companyId) {
+      showToast("error", "Required", "Please select a company.");
+      return;
+    }
+
+    if (!formData.products.length) {
+      showToast(
+        "error",
+        "Required",
+        "Please add at least one product."
+      );
+      return;
+    }
+
+    const invalidProduct = formData.products.find(
+      (product) =>
+        !product.fields.length ||
+        product.fields.some(
+          (field) =>
+            product.values[field] === "" ||
+            product.values[field] === undefined ||
+            Number(product.values[field]) < 0 ||
+            !Number.isFinite(Number(product.values[field]))
+        )
+    );
+
+    if (invalidProduct) {
+      showToast(
+        "error",
+        "Invalid Values",
+        `Please enter valid values for ${invalidProduct.productName}.`
+      );
+      return;
+    }
+
+    const payload = {
+      date: formData.date,
+      categoryType: formData.categoryType,
+      companyId: formData.companyId,
+      products: formData.products.map((product) => ({
+        productId: product.productId,
+        values: Object.fromEntries(
+          Object.entries(product.values).map(([key, value]) => [
+            key,
+            Number(value || 0),
+          ])
+        ),
+      })),
+      remarks: formData.remarks.trim(),
+    };
 
     try {
       setSaving(true);
 
-      const payload = {
-        products: formData.products.map((product) => ({
-          productId: product.productId,
-          quantity: Number(product.quantity || 0),
-        })),
-        remarks: formData.remarks,
-      };
+      if (editingId) {
+        await api.put(
+          `/nail-packing/${editingId}`,
+          payload
+        );
 
-      await api.patch(
-        `/nail-packing/${report._id}/date/${selectedDate}`,
-        payload
-      );
+        showToast(
+          "success",
+          "Updated",
+          "Nail packing record updated successfully."
+        );
+      } else {
+        await api.post("/nail-packing", payload);
 
-      showToast(
-        "success",
-        "Updated",
-        "Daily nail packing updated successfully."
-      );
+        showToast(
+          "success",
+          "Created",
+          "Nail packing record created successfully."
+        );
+      }
 
-      setShowEditForm(false);
-      setSelectedDate(null);
-
-      await getNailPackingReport();
+      resetForm();
+      await getAllNailPacking();
     } catch (error) {
-      console.error("Update nail packing error:", error);
+      console.error("Save nail packing error:", error);
 
       showToast(
         "error",
-        "Update Failed",
+        editingId ? "Update Failed" : "Create Failed",
         error.response?.data?.message ||
-          "Failed to update daily report."
+          "Failed to save nail packing record."
       );
     } finally {
       setSaving(false);
@@ -434,17 +693,123 @@ function NailPacking() {
   };
 
   // =====================================
-  // CLOSE EDIT FORM
+  // CATEGORY LABEL
   // =====================================
 
-  const closeEditForm = () => {
-    setShowEditForm(false);
-    setSelectedDate(null);
+  const getCategoryLabel = (categoryType) => {
+    return (
+      CATEGORY_OPTIONS.find(
+        (category) => category.value === categoryType
+      )?.label || categoryType || "-"
+    );
+  };
 
-    setFormData({
-      products: [],
-      remarks: "",
+  // =====================================
+  // EXPORT DATA
+  // =====================================
+
+  const getExportRows = () => {
+    const rows = [];
+
+    filteredRecords.forEach((record) => {
+      (record.products || []).forEach((product) => {
+        const values = getValuesObject(product.values);
+
+        rows.push({
+          Date: formatDate(record.date),
+          Category: getCategoryLabel(record.categoryType),
+          Company: getCompanyName(record.companyId),
+          Product: getProductName(product.productId),
+          ...values,
+          Remarks: record.remarks || "-",
+        });
+      });
     });
+
+    return rows;
+  };
+
+  const handleDownloadExcel = () => {
+    if (!filteredRecords.length) {
+      showToast("error", "No Records", "No records to export.");
+      return;
+    }
+
+    const worksheet = XLSX.utils.json_to_sheet(getExportRows());
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      "Nail Packing"
+    );
+
+    XLSX.writeFile(workbook, "Nail_Packing.xlsx");
+  };
+
+  const handleDownloadPDF = () => {
+    if (!filteredRecords.length) {
+      showToast("error", "No Records", "No records to export.");
+      return;
+    }
+
+    const rows = getExportRows();
+
+    const allFields = Array.from(
+      new Set(
+        rows.flatMap((row) =>
+          Object.keys(row).filter(
+            (key) =>
+              ![
+                "Date",
+                "Category",
+                "Company",
+                "Product",
+                "Remarks",
+              ].includes(key)
+          )
+        )
+      )
+    );
+
+    const headers = [
+      "Date",
+      "Category",
+      "Company",
+      "Product",
+      ...allFields,
+      "Remarks",
+    ];
+
+    const body = rows.map((row) =>
+      headers.map((header) => row[header] ?? "-")
+    );
+
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "pt",
+      format: "a4",
+    });
+
+    doc.setFontSize(16);
+    doc.text("Nail Packing Report", 40, 35);
+
+    autoTable(doc, {
+      startY: 55,
+      head: [headers],
+      body,
+      theme: "grid",
+      styles: {
+        fontSize: 7,
+        cellPadding: 4,
+      },
+      headStyles: {
+        fillColor: [37, 99, 235],
+        textColor: 255,
+      },
+    });
+
+    doc.save("Nail_Packing.pdf");
   };
 
   // =====================================
@@ -453,9 +818,6 @@ function NailPacking() {
 
   return (
     <div className="nail-packing-layout">
-
-      {/* TOAST */}
-
       {toast.show && (
         <div className={`location-toast location-toast-${toast.type}`}>
           <div className="location-toast-icon">
@@ -481,123 +843,24 @@ function NailPacking() {
         </div>
       )}
 
-      {/* EDIT FORM */}
-
-      {showEditForm && (
-        <div className="nail-packing-modal-overlay">
-          <div className="nail-packing-modal">
-
-            <div className="nail-packing-modal-header">
-              <div>
-                <h2>Edit Daily Packing</h2>
-                <p>{selectedDate}</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={closeEditForm}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit}>
-
-              <div className="nail-packing-edit-products">
-
-                {formData.products.map((product) => {
-                  const productInfo = report.products.find(
-                    (item) => getProductId(item) === product.productId
-                  );
-
-                  return (
-                    <div
-                      className="nail-packing-edit-row"
-                      key={product.productId}
-                    >
-                      <label>
-                        {getProductName(productInfo)}
-                      </label>
-
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={product.quantity}
-                        onChange={(event) =>
-                          handleQuantityChange(
-                            product.productId,
-                            event.target.value
-                          )
-                        }
-                      />
-                    </div>
-                  );
-                })}
-
-              </div>
-
-              <div className="nail-packing-form-group">
-                <label>Remarks</label>
-
-                <textarea
-                  value={formData.remarks}
-                  onChange={(event) =>
-                    setFormData((current) => ({
-                      ...current,
-                      remarks: event.target.value,
-                    }))
-                  }
-                  placeholder="Enter remarks"
-                  rows="3"
-                />
-              </div>
-
-              <div className="nail-packing-form-actions">
-
-                <button
-                  type="button"
-                  onClick={closeEditForm}
-                  className="nail-packing-cancel-btn"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="nail-packing-save-btn"
-                >
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
-
-              </div>
-
-            </form>
-          </div>
-        </div>
-      )}
-
       <Sidebar />
 
       <div className="nail-packing-main">
-
         <Header />
 
         <main className="nail-packing-content">
-
           {/* PAGE HEADER */}
 
           <div className="nail-packing-page-header">
             <div>
-              <h1>Nail Packing Report</h1>
-              <p>Daily product packing report - Mahindra City</p>
+              <h1>Nail Packing</h1>
+              <p>Manage company-wise product packing records</p>
             </div>
 
             <div
               style={{
                 display: "flex",
-                gap: "10px",
+                gap: 10,
                 flexWrap: "wrap",
               }}
             >
@@ -605,206 +868,723 @@ function NailPacking() {
                 type="button"
                 className="nail-packing-save-btn"
                 onClick={handleDownloadPDF}
-                disabled={loading || visibleEntries.length === 0}
-                title="Download PDF"
+                disabled={loading || !filteredRecords.length}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: "8px",
+                  gap: 8,
                 }}
               >
-                <Download size={18} />
-                Download PDF
+                <Download size={17} />
+                PDF
               </button>
 
               <button
                 type="button"
                 className="nail-packing-save-btn"
                 onClick={handleDownloadExcel}
-                disabled={loading || visibleEntries.length === 0}
-                title="Download Excel"
+                disabled={loading || !filteredRecords.length}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: "8px",
+                  gap: 8,
                 }}
               >
-                <FileSpreadsheet size={18} />
-                Download Excel
+                <FileSpreadsheet size={17} />
+                Excel
+              </button>
+
+              <button
+                type="button"
+                className="nail-packing-save-btn"
+                onClick={handleCreate}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Plus size={18} />
+                Add Packing
               </button>
             </div>
           </div>
 
+          {/* CREATE / UPDATE FORM */}
+
+          {showForm && (
+            <section className="nail-packing-table-card">
+              <div className="nail-packing-table-header">
+                <div>
+                  <h2>
+                    {editingId
+                      ? "Update Nail Packing"
+                      : "Create Nail Packing"}
+                  </h2>
+                  <p>
+                    {editingId
+                      ? `Record ID: ${editingId}`
+                      : "Select date, category, company and products"}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="nail-packing-cancel-btn"
+                >
+                  <X size={17} />
+                  Close
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit}>
+                <div
+                  className="nail-packing-filter-card"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: 16,
+                  }}
+                >
+                  <div className="nail-packing-filter-group">
+                    <label>Date *</label>
+                    <input
+                      type="date"
+                      value={formData.date}
+                      onChange={(event) =>
+                        setFormData((current) => ({
+                          ...current,
+                          date: event.target.value,
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+
+                  <div className="nail-packing-filter-group">
+                    <label>Category *</label>
+                    <select
+                      value={formData.categoryType}
+                      onChange={(event) =>
+                        handleCategoryChange(event.target.value)
+                      }
+                      required
+                    >
+                      <option value="">Select Category</option>
+
+                      {CATEGORY_OPTIONS.map((category) => (
+                        <option
+                          key={category.value}
+                          value={category.value}
+                        >
+                          {category.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="nail-packing-filter-group">
+                    <label>Company *</label>
+                    <select
+                      value={formData.companyId}
+                      onChange={(event) =>
+                        setFormData((current) => ({
+                          ...current,
+                          companyId: event.target.value,
+                        }))
+                      }
+                      required
+                    >
+                      <option value="">Select Company</option>
+
+                      {companies.map((company) => (
+                        <option
+                          key={company._id}
+                          value={company._id}
+                        >
+                          {company.companyName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* PRODUCT SELECT */}
+
+                <div
+                  className="nail-packing-filter-card"
+                  style={{ marginTop: 16 }}
+                >
+                  <h3 style={{ marginTop: 0 }}>
+                    Add Products
+                  </h3>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 12,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <select
+                      value={selectedProductId}
+                      onChange={(event) =>
+                        setSelectedProductId(event.target.value)
+                      }
+                      disabled={!formData.categoryType}
+                      style={{
+                        flex: 1,
+                        minWidth: 220,
+                      }}
+                    >
+                      <option value="">
+                        {formData.categoryType
+                          ? "Select Product"
+                          : "Select Category First"}
+                      </option>
+
+                      {productOptions
+                        .filter(
+                          (product) =>
+                            !formData.products.some(
+                              (item) =>
+                                item.productId === product.productId
+                            )
+                        )
+                        .map((product) => (
+                          <option
+                            key={product.productId}
+                            value={product.productId}
+                          >
+                            {product.name}
+                          </option>
+                        ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      className="nail-packing-save-btn"
+                      onClick={handleAddProduct}
+                      disabled={!selectedProductId}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <Plus size={17} />
+                      Add Product
+                    </button>
+                  </div>
+
+                  {formData.categoryType &&
+                    productOptions.length === 0 && (
+                      <p style={{ color: "#dc2626", marginTop: 12 }}>
+                        No products found for this category.
+                      </p>
+                    )}
+                </div>
+
+                {/* DYNAMIC PRODUCT FIELDS */}
+
+                <div
+                  className="nail-packing-edit-products"
+                  style={{ marginTop: 16 }}
+                >
+                  {formData.products.map((product) => (
+                    <div
+                      className="nail-packing-edit-row"
+                      key={product.productId}
+                      style={{
+                        display: "block",
+                        padding: 16,
+                        marginBottom: 14,
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 10,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                          marginBottom: 14,
+                        }}
+                      >
+                        <strong>{product.productName}</strong>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleRemoveProduct(product.productId)
+                          }
+                          title="Remove product"
+                          style={{
+                            border: 0,
+                            background: "#fee2e2",
+                            color: "#dc2626",
+                            padding: 8,
+                            borderRadius: 7,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      </div>
+
+                      {product.fields.length > 0 ? (
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns:
+                              "repeat(auto-fit, minmax(150px, 1fr))",
+                            gap: 12,
+                          }}
+                        >
+                          {product.fields.map((field) => (
+                            <div
+                              className="nail-packing-form-group"
+                              key={field}
+                            >
+                              <label>
+                                {field
+                                  .replace(/([A-Z])/g, " $1")
+                                  .replace(/^./, (char) =>
+                                    char.toUpperCase()
+                                  )}
+                              </label>
+
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={product.values[field] ?? 0}
+                                onChange={(event) =>
+                                  handleFieldChange(
+                                    product.productId,
+                                    field,
+                                    event.target.value
+                                  )
+                                }
+                                required
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p style={{ color: "#dc2626" }}>
+                          No dynamic fields found for this product.
+                        </p>
+                      )}
+                    </div>
+                  ))}
+
+                  {!formData.products.length && (
+                    <div className="nail-packing-empty">
+                      No products added yet.
+                    </div>
+                  )}
+                </div>
+
+                {/* REMARKS */}
+
+                <div
+                  className="nail-packing-form-group"
+                  style={{ marginTop: 16 }}
+                >
+                  <label>Remarks</label>
+
+                  <textarea
+                    rows="3"
+                    value={formData.remarks}
+                    onChange={(event) =>
+                      setFormData((current) => ({
+                        ...current,
+                        remarks: event.target.value,
+                      }))
+                    }
+                    placeholder="Enter remarks"
+                  />
+                </div>
+
+                {/* ACTIONS */}
+
+                <div className="nail-packing-form-actions">
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="nail-packing-cancel-btn"
+                    disabled={saving}
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="nail-packing-save-btn"
+                    disabled={saving || masterLoading}
+                  >
+                    {saving
+                      ? "Saving..."
+                      : editingId
+                      ? "Update Record"
+                      : "Save Record"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+
           {/* FILTERS */}
 
           <section className="nail-packing-filter-card">
-
             <div className="nail-packing-filter-group">
-              <label>Month</label>
+              <label>Category</label>
 
               <select
-                value={month}
+                value={filters.categoryType}
                 onChange={(event) =>
-                  setMonth(Number(event.target.value))
+                  setFilters((current) => ({
+                    ...current,
+                    categoryType: event.target.value,
+                  }))
                 }
               >
-                {monthOptions.map((name, index) => (
-                  <option key={index} value={index + 1}>
-                    {name}
+                <option value="">All Categories</option>
+
+                {CATEGORY_OPTIONS.map((category) => (
+                  <option
+                    key={category.value}
+                    value={category.value}
+                  >
+                    {category.label}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="nail-packing-filter-group">
-              <label>Year</label>
+              <label>Company</label>
 
               <select
-                value={year}
+                value={filters.companyId}
                 onChange={(event) =>
-                  setYear(Number(event.target.value))
+                  setFilters((current) => ({
+                    ...current,
+                    companyId: event.target.value,
+                  }))
                 }
               >
-                {yearOptions.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
+                <option value="">All Companies</option>
+
+                {companies.map((company) => (
+                  <option
+                    key={company._id}
+                    value={company._id}
+                  >
+                    {company.companyName}
                   </option>
                 ))}
               </select>
             </div>
 
+            <div className="nail-packing-filter-group">
+              <label>From Date</label>
+
+              <input
+                type="date"
+                value={filters.fromDate}
+                onChange={(event) =>
+                  setFilters((current) => ({
+                    ...current,
+                    fromDate: event.target.value,
+                  }))
+                }
+              />
+            </div>
+
+            <div className="nail-packing-filter-group">
+              <label>To Date</label>
+
+              <input
+                type="date"
+                value={filters.toDate}
+                onChange={(event) =>
+                  setFilters((current) => ({
+                    ...current,
+                    toDate: event.target.value,
+                  }))
+                }
+              />
+            </div>
+
+            <button
+              type="button"
+              className="nail-packing-cancel-btn"
+              onClick={() =>
+                setFilters({
+                  categoryType: "",
+                  companyId: "",
+                  fromDate: "",
+                  toDate: "",
+                })
+              }
+              style={{
+                alignSelf: "end",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+              }}
+            >
+              <RefreshCw size={16} />
+              Clear Filters
+            </button>
           </section>
 
-          {/* REPORT TABLE */}
+          {/* RECORD TABLE */}
 
           <section className="nail-packing-table-card">
-
             <div className="nail-packing-table-header">
               <div>
-                <h2>Monthly Packing Details</h2>
+                <h2>Nail Packing Records</h2>
                 <p>
-                  {monthOptions[month - 1]} {year}
+                  Total Records: {filteredRecords.length}
                 </p>
               </div>
+
+              <button
+                type="button"
+                className="nail-packing-edit-btn"
+                onClick={getAllNailPacking}
+                disabled={loading}
+              >
+                <RefreshCw size={16} />
+                Refresh
+              </button>
             </div>
 
             <div className="nail-packing-table-wrapper">
-
               <table className="nail-packing-table">
-
                 <thead>
                   <tr>
+                    <th>S.No</th>
                     <th>Date</th>
-
-                    {(report?.products || []).map((product) => (
-                      <th key={getProductId(product)}>
-                        {getProductName(product)}
-                      </th>
-                    ))}
-
-                    <th>Day Wise Total</th>
+                    <th>Category</th>
+                    <th>Company</th>
+                    <th>Products</th>
                     <th>Remarks</th>
                     <th>Action</th>
                   </tr>
                 </thead>
 
                 <tbody>
-
                   {loading ? (
                     <tr>
                       <td
-                        colSpan={(report?.products?.length || 0) + 4}
+                        colSpan="7"
                         className="nail-packing-empty"
                       >
-                        Loading report...
+                        Loading records...
                       </td>
                     </tr>
-                  ) : visibleEntries.length > 0 ? (
-                    visibleEntries.map((entry) => (
-                      <tr key={getDateKey(entry.date)}>
+                  ) : filteredRecords.length ? (
+                    filteredRecords.map((record, index) => (
+                      <tr key={record._id}>
+                        <td>{index + 1}</td>
 
                         <td className="nail-packing-date">
-                          {formatDate(entry.date)}
-                        </td>
-
-                        {(report?.products || []).map((product) => {
-                          const productId = getProductId(product);
-
-                          const item = entry.products?.find(
-                            (value) => getProductId(value) === productId
-                          );
-
-                          return (
-                            <td key={productId}>
-                              {Number(item?.quantity || 0)}
-                            </td>
-                          );
-                        })}
-
-                        <td className="nail-packing-day-total">
-                          {getDayTotal(entry)}
-                        </td>
-
-                        <td className="nail-packing-remarks">
-                          {entry.remarks || "-"}
+                          {formatDate(record.date)}
                         </td>
 
                         <td>
-                          <button
-                            type="button"
-                            className="nail-packing-edit-btn"
-                            onClick={() => handleEdit(entry)}
-                            aria-label="Edit daily entry"
-                          >
-                            <Pencil size={16} />
-                            Edit
-                          </button>
+                          {getCategoryLabel(record.categoryType)}
                         </td>
 
+                        <td>
+                          {getCompanyName(record.companyId)}
+                        </td>
+
+                        <td>
+                          {(record.products || [])
+                            .map((product) =>
+                              getProductName(product.productId)
+                            )
+                            .join(", ") || "-"}
+                        </td>
+
+                        <td className="nail-packing-remarks">
+                          {record.remarks || "-"}
+                        </td>
+
+                        <td>
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: 7,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="nail-packing-edit-btn"
+                              onClick={() => handleView(record)}
+                              title="View Details"
+                            >
+                              <Eye size={15} />
+                            </button>
+
+                            <button
+                              type="button"
+                              className="nail-packing-edit-btn"
+                              onClick={() => handleEdit(record)}
+                              title="Edit Record"
+                            >
+                              <Pencil size={15} />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))
                   ) : (
                     <tr>
                       <td
-                        colSpan={(report?.products?.length || 0) + 4}
+                        colSpan="7"
                         className="nail-packing-empty"
                       >
-                        No packing entries found.
+                        No nail packing records found.
                       </td>
                     </tr>
                   )}
-
                 </tbody>
-
-                {/* MONTHLY TOTAL */}
-
-                {!loading && visibleEntries.length > 0 && (
-                  <tfoot>
-                    <tr>
-                      <th>Monthly Total</th>
-
-                      {(report?.products || []).map((product) => (
-                        <th key={getProductId(product)}>
-                          {getMonthlyProductTotal(getProductId(product))}
-                        </th>
-                      ))}
-
-                      <th>{monthlyTotal}</th>
-                      <th>-</th>
-                      <th>-</th>
-                    </tr>
-                  </tfoot>
-                )}
-
               </table>
+            </div>
+          </section>
+        </main>
+      </div>
 
+      {/* VIEW DETAILS MODAL */}
+
+      {viewRecord && (
+        <div className="nail-packing-modal-overlay">
+          <div
+            className="nail-packing-modal"
+            style={{ maxWidth: 850 }}
+          >
+            <div className="nail-packing-modal-header">
+              <div>
+                <h2>Nail Packing Details</h2>
+                <p>Record ID: {viewRecord._id}</p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setViewRecord(null)}
+              >
+                <X size={20} />
+              </button>
             </div>
 
-          </section>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 14,
+                marginBottom: 20,
+              }}
+            >
+              <div>
+                <strong>Date</strong>
+                <p>{formatDate(viewRecord.date)}</p>
+              </div>
 
-        </main>
+              <div>
+                <strong>Category</strong>
+                <p>
+                  {getCategoryLabel(viewRecord.categoryType)}
+                </p>
+              </div>
 
-      </div>
+              <div>
+                <strong>Company</strong>
+                <p>{getCompanyName(viewRecord.companyId)}</p>
+              </div>
+            </div>
+
+            {(viewRecord.products || []).map((product, index) => {
+              const values = getValuesObject(product.values);
+
+              return (
+                <div
+                  key={`${getId(product.productId)}-${index}`}
+                  style={{
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 9,
+                    padding: 14,
+                    marginBottom: 12,
+                  }}
+                >
+                  <strong>
+                    {getProductName(product.productId)}
+                  </strong>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(130px, 1fr))",
+                      gap: 12,
+                      marginTop: 12,
+                    }}
+                  >
+                    {Object.entries(values).map(([field, value]) => (
+                      <div key={field}>
+                        <small style={{ color: "#64748b" }}>
+                          {field}
+                        </small>
+                        <p style={{ margin: "5px 0 0" }}>
+                          {value}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div style={{ marginTop: 16 }}>
+              <strong>Remarks</strong>
+              <p>{viewRecord.remarks || "-"}</p>
+            </div>
+
+            <div className="nail-packing-form-actions">
+              <button
+                type="button"
+                className="nail-packing-cancel-btn"
+                onClick={() => setViewRecord(null)}
+              >
+                Close
+              </button>
+
+              <button
+                type="button"
+                className="nail-packing-save-btn"
+                onClick={() => {
+                  const record = viewRecord;
+                  setViewRecord(null);
+                  handleEdit(record);
+                }}
+              >
+                <Pencil size={16} />
+                Edit Record
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
