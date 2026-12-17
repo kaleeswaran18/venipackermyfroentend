@@ -705,29 +705,135 @@ function NailPacking() {
   };
 
   // =====================================
-  // EXPORT DATA
+  // EXPORT REPORT HELPERS
+  // Category -> Company -> Date-wise rows -> Company totals -> Category totals
   // =====================================
 
-  const getExportRows = () => {
-    const rows = [];
+  const getReportSections = () => {
+    const categoryOrder = ["Mcity", "OtherCompany"];
 
-    filteredRecords.forEach((record) => {
+    return categoryOrder
+      .map((categoryType) => {
+        const categoryRecords = filteredRecords.filter(
+          (record) => record.categoryType === categoryType
+        );
+
+        if (!categoryRecords.length) return null;
+
+        const allCategoryFields = Array.from(
+          new Set(
+            categoryRecords.flatMap((record) =>
+              (record.products || []).flatMap((product) =>
+                Object.keys(getValuesObject(product.values))
+              )
+            )
+          )
+        );
+
+        const companyMap = new Map();
+
+        categoryRecords.forEach((record) => {
+          const companyId = getId(record.companyId) || "unknown-company";
+          if (!companyMap.has(companyId)) {
+            companyMap.set(companyId, {
+              companyId,
+              companyName: getCompanyName(record.companyId),
+              records: [],
+            });
+          }
+          companyMap.get(companyId).records.push(record);
+        });
+
+        const companiesInCategory = Array.from(companyMap.values())
+          .map((company) => {
+            const sortedRecords = [...company.records].sort(
+              (a, b) => getDateValue(a.date).localeCompare(getDateValue(b.date))
+            );
+            const productTotals = new Map();
+
+            sortedRecords.forEach((record) => {
+              (record.products || []).forEach((product) => {
+                const productId = getId(product.productId) || getProductName(product.productId);
+                if (!productTotals.has(productId)) {
+                  productTotals.set(productId, {
+                    productId,
+                    productName: getProductName(product.productId),
+                    values: {},
+                  });
+                }
+                const total = productTotals.get(productId);
+                Object.entries(getValuesObject(product.values)).forEach(
+                  ([field, value]) => {
+                    total.values[field] =
+                      (Number(total.values[field]) || 0) + (Number(value) || 0);
+                  }
+                );
+              });
+            });
+
+            return {
+              ...company,
+              records: sortedRecords,
+              productTotals: Array.from(productTotals.values()).sort((a, b) =>
+                a.productName.localeCompare(b.productName)
+              ),
+            };
+          })
+          .sort((a, b) => a.companyName.localeCompare(b.companyName));
+
+        // Category overall = sum of all companies, grouped by product.
+        const categoryProductTotals = new Map();
+        companiesInCategory.forEach((company) => {
+          company.productTotals.forEach((product) => {
+            if (!categoryProductTotals.has(product.productId)) {
+              categoryProductTotals.set(product.productId, {
+                productId: product.productId,
+                productName: product.productName,
+                values: {},
+              });
+            }
+            const total = categoryProductTotals.get(product.productId);
+            Object.entries(product.values).forEach(([field, value]) => {
+              total.values[field] =
+                (Number(total.values[field]) || 0) + (Number(value) || 0);
+            });
+          });
+        });
+
+        return {
+          categoryType,
+          categoryLabel: getCategoryLabel(categoryType),
+          fields: allCategoryFields,
+          companies: companiesInCategory,
+          productTotals: Array.from(categoryProductTotals.values()).sort(
+            (a, b) => a.productName.localeCompare(b.productName)
+          ),
+        };
+      })
+      .filter(Boolean);
+  };
+
+  const getReportTableRows = (records, fields) => {
+    const rows = [];
+    records.forEach((record) => {
       (record.products || []).forEach((product) => {
         const values = getValuesObject(product.values);
-
-        rows.push({
-          Date: formatDate(record.date),
-          Category: getCategoryLabel(record.categoryType),
-          Company: getCompanyName(record.companyId),
-          Product: getProductName(product.productId),
-          ...values,
-          Remarks: record.remarks || "-",
-        });
+        rows.push([
+          formatDate(record.date),
+          getProductName(product.productId),
+          ...fields.map((field) => Number(values[field]) || 0),
+          record.remarks || "-",
+        ]);
       });
     });
-
     return rows;
   };
+
+  const getTotalsTableRows = (productTotals, fields) =>
+    productTotals.map((product) => [
+      product.productName,
+      ...fields.map((field) => Number(product.values[field]) || 0),
+    ]);
 
   const handleDownloadExcel = () => {
     if (!filteredRecords.length) {
@@ -735,16 +841,46 @@ function NailPacking() {
       return;
     }
 
-    const worksheet = XLSX.utils.json_to_sheet(getExportRows());
+    const sections = getReportSections();
+    const sheetRows = [["NAIL PACKING REPORT"], []];
+
+    sections.forEach((section) => {
+      sheetRows.push([section.categoryLabel]);
+      sheetRows.push([]);
+
+      section.companies.forEach((company) => {
+        sheetRows.push(["Company", company.companyName]);
+        sheetRows.push(["Date", "Product", ...section.fields, "Remarks"]);
+        sheetRows.push(
+          ...getReportTableRows(company.records, section.fields)
+        );
+        sheetRows.push([]);
+        sheetRows.push([`${company.companyName} - OVERALL DETAILS`]);
+        sheetRows.push(["Product", ...section.fields]);
+        sheetRows.push(
+          ...getTotalsTableRows(company.productTotals, section.fields)
+        );
+        sheetRows.push([]);
+      });
+
+      sheetRows.push([`${section.categoryLabel} - OVERALL COUNT`]);
+      sheetRows.push(["Product", ...section.fields]);
+      sheetRows.push(
+        ...getTotalsTableRows(section.productTotals, section.fields)
+      );
+      sheetRows.push([], []);
+    });
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
+    worksheet["!cols"] = [
+      { wch: 16 },
+      { wch: 24 },
+      ...Array.from({ length: 20 }, () => ({ wch: 14 })),
+    ];
+
     const workbook = XLSX.utils.book_new();
-
-    XLSX.utils.book_append_sheet(
-      workbook,
-      worksheet,
-      "Nail Packing"
-    );
-
-    XLSX.writeFile(workbook, "Nail_Packing.xlsx");
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Nail Packing Report");
+    XLSX.writeFile(workbook, "Nail_Packing_Report.xlsx");
   };
 
   const handleDownloadPDF = () => {
@@ -753,38 +889,7 @@ function NailPacking() {
       return;
     }
 
-    const rows = getExportRows();
-
-    const allFields = Array.from(
-      new Set(
-        rows.flatMap((row) =>
-          Object.keys(row).filter(
-            (key) =>
-              ![
-                "Date",
-                "Category",
-                "Company",
-                "Product",
-                "Remarks",
-              ].includes(key)
-          )
-        )
-      )
-    );
-
-    const headers = [
-      "Date",
-      "Category",
-      "Company",
-      "Product",
-      ...allFields,
-      "Remarks",
-    ];
-
-    const body = rows.map((row) =>
-      headers.map((header) => row[header] ?? "-")
-    );
-
+    const sections = getReportSections();
     const doc = new jsPDF({
       orientation: "landscape",
       unit: "pt",
@@ -793,23 +898,86 @@ function NailPacking() {
 
     doc.setFontSize(16);
     doc.text("Nail Packing Report", 40, 35);
+    let currentY = 55;
 
-    autoTable(doc, {
-      startY: 55,
-      head: [headers],
-      body,
-      theme: "grid",
-      styles: {
-        fontSize: 7,
-        cellPadding: 4,
-      },
-      headStyles: {
-        fillColor: [37, 99, 235],
-        textColor: 255,
-      },
+    sections.forEach((section) => {
+      if (currentY > 500) {
+        doc.addPage();
+        currentY = 40;
+      }
+
+      doc.setFontSize(13);
+      doc.setFont(undefined, "bold");
+      doc.text(section.categoryLabel, 40, currentY);
+      currentY += 12;
+
+      section.companies.forEach((company) => {
+        if (currentY > 500) {
+          doc.addPage();
+          currentY = 40;
+        }
+
+        doc.setFontSize(10);
+        doc.setFont(undefined, "bold");
+        doc.text(`Company: ${company.companyName}`, 40, currentY + 8);
+        currentY += 16;
+
+        autoTable(doc, {
+          startY: currentY,
+          head: [["Date", "Product", ...section.fields, "Remarks"]],
+          body: getReportTableRows(company.records, section.fields),
+          theme: "grid",
+          styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
+          headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+          margin: { left: 40, right: 40 },
+        });
+        currentY = doc.lastAutoTable.finalY + 12;
+
+        if (currentY > 500) {
+          doc.addPage();
+          currentY = 40;
+        }
+
+        doc.setFontSize(9);
+        doc.setFont(undefined, "bold");
+        doc.text(`${company.companyName} - OVERALL DETAILS`, 40, currentY + 5);
+        currentY += 10;
+
+        autoTable(doc, {
+          startY: currentY,
+          head: [["Product", ...section.fields]],
+          body: getTotalsTableRows(company.productTotals, section.fields),
+          theme: "grid",
+          styles: { fontSize: 8, cellPadding: 4 },
+          headStyles: { fillColor: [22, 163, 74], textColor: 255 },
+          margin: { left: 40, right: 40 },
+        });
+        currentY = doc.lastAutoTable.finalY + 18;
+      });
+
+      if (currentY > 500) {
+        doc.addPage();
+        currentY = 40;
+      }
+
+      doc.setFontSize(11);
+      doc.setFont(undefined, "bold");
+      doc.text(`${section.categoryLabel} - OVERALL COUNT`, 40, currentY + 5);
+      currentY += 10;
+
+      autoTable(doc, {
+        startY: currentY,
+        head: [["Product", ...section.fields]],
+        body: getTotalsTableRows(section.productTotals, section.fields),
+        theme: "grid",
+        styles: { fontSize: 8, cellPadding: 4 },
+        headStyles: { fillColor: [124, 58, 237], textColor: 255 },
+        margin: { left: 40, right: 40 },
+      });
+      currentY = doc.lastAutoTable.finalY + 24;
     });
 
-    doc.save("Nail_Packing.pdf");
+    doc.save("Nail_Packing_Report.pdf");
   };
 
   // =====================================
