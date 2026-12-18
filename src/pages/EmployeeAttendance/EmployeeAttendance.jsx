@@ -1369,6 +1369,61 @@ const currentWeekAttendance = useMemo(() => {
     return `Attendance_${safeLocation}_${safeEmployee}_${dateLabel}.${extension}`;
   };
 
+  const getEmployeeReport = (employee) => {
+    const days = isTodayView
+      ? WEEK_DAYS.filter((day) => day.key === todayKey)
+      : WEEK_DAYS;
+
+    const dayRows = days.map((day) => {
+      const dayIndex = WEEK_DAYS.findIndex((item) => item.key === day.key);
+      const date = isTodayView ? today : weekDates[dayIndex];
+      const details = employee.details?.[day.key] || {};
+      return {
+        Date: formatDate(date),
+        Day: day.label,
+        Status: employee.attendance?.[day.key] || "-",
+        Work: details.workCategory || "-",
+        Transfer: details.transferWorker ? "Yes" : "No",
+        "Transfer Location": details.toLocation
+          ? getLocationName(details.toLocation)
+          : "-",
+        "Working Hours": formatWorkingHours(details.workingHours),
+        "OT Hours": details.otApplicable ? Number(details.otHours || 0) : 0,
+        "Advance (₹)": Number(details.advanceAmount || 0),
+        "Advance Remark": details.advanceRemark || "-",
+        Remark: details.remark || "-",
+      };
+    });
+
+    const overall = {
+      Working: 0,
+      "Half Day": 0,
+      Leave: 0,
+      Permission: 0,
+      Absent: 0,
+      "Transfer Days": 0,
+      "Total Working Hours": 0,
+      "Total OT Hours": 0,
+      "Total Advance (₹)": 0,
+    };
+
+    days.forEach((day) => {
+      const status = employee.attendance?.[day.key] || "-";
+      if (Object.prototype.hasOwnProperty.call(overall, status)) {
+        overall[status] += 1;
+      }
+      const details = employee.details?.[day.key] || {};
+      if (details.transferWorker) overall["Transfer Days"] += 1;
+      overall["Total Working Hours"] += Number(details.workingHours || 0);
+      if (details.otApplicable) {
+        overall["Total OT Hours"] += Number(details.otHours || 0);
+      }
+      overall["Total Advance (₹)"] += Number(details.advanceAmount || 0);
+    });
+
+    return { dayRows, overall };
+  };
+
   const handleExportExcel = () => {
     if (!filteredEmployees.length) {
       showToast("error", "No Data", "No attendance records available for the selected filters.");
@@ -1376,24 +1431,45 @@ const currentWeekAttendance = useMemo(() => {
     }
 
     const workbook = XLSX.utils.book_new();
-    const attendanceRows = getExportRows();
-    const attendanceSheet = XLSX.utils.json_to_sheet(attendanceRows);
-    attendanceSheet["!cols"] = Object.keys(attendanceRows[0] || {}).map((key) => ({
-      wch: Math.min(Math.max(key.length + 4, 14), 28),
-    }));
-    XLSX.utils.book_append_sheet(workbook, attendanceSheet, "Attendance");
+    const sheetRows = [];
+    const daysLabel = isTodayView
+      ? formatDate(today)
+      : `${formatDate(weekStart)} - ${formatDate(weekEnd)}`;
 
-    if (!isTodayView) {
-      const summarySheet = XLSX.utils.json_to_sheet(getExportSummaryRows());
-      summarySheet["!cols"] = [
-        { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
-        { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 18 },
-      ];
-      XLSX.utils.book_append_sheet(workbook, summarySheet, "Weekly Summary");
-    }
+    sheetRows.push(["VENI PACKERS - EMPLOYEE ATTENDANCE REPORT"]);
+    sheetRows.push([`Location: ${selectedLocationName || "-"}`]);
+    sheetRows.push([`Period: ${daysLabel}`]);
+    sheetRows.push([]);
 
+    filteredEmployees.forEach((employee, index) => {
+      const { dayRows, overall } = getEmployeeReport(employee);
+      sheetRows.push([`${index + 1}. EMPLOYEE: ${employee.name || "-"}`]);
+      sheetRows.push(["Date", "Day", "Status", "Work", "Transfer", "Transfer Location", "Working Hours", "OT Hours", "Advance (₹)", "Advance Remark", "Remark"]);
+      dayRows.forEach((row) => sheetRows.push(Object.values(row)));
+      sheetRows.push(["OVERALL DETAILS"]);
+      sheetRows.push(["Working", "Half Day", "Leave", "Permission", "Absent", "Transfer Days", "Total Working Hours", "Total OT Hours", "Total Advance (₹)"]);
+      sheetRows.push([
+        overall.Working,
+        overall["Half Day"],
+        overall.Leave,
+        overall.Permission,
+        overall.Absent,
+        overall["Transfer Days"],
+        Number(overall["Total Working Hours"].toFixed(2)),
+        Number(overall["Total OT Hours"].toFixed(2)),
+        Number(overall["Total Advance (₹)"].toFixed(2)),
+      ]);
+      sheetRows.push([]);
+    });
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
+    worksheet["!cols"] = [
+      { wch: 18 }, { wch: 12 }, { wch: 15 }, { wch: 20 }, { wch: 12 },
+      { wch: 22 }, { wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 24 }, { wch: 30 },
+    ];
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Employee-wise Report");
     XLSX.writeFile(workbook, getExportFileName("xlsx"));
-    showToast("success", "Excel Downloaded", "Attendance Excel file downloaded successfully.");
+    showToast("success", "Excel Downloaded", "Employee-wise attendance report downloaded successfully.");
   };
 
   const handleExportPdf = () => {
@@ -1403,48 +1479,64 @@ const currentWeekAttendance = useMemo(() => {
     }
 
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-    const title = isTodayView ? "Employee Attendance - Today" : "Employee Attendance - Weekly Report";
     const period = isTodayView
       ? formatDate(today)
       : `${formatDate(weekStart)} - ${formatDate(weekEnd)}`;
 
     doc.setFontSize(16);
-    doc.text(title, 14, 15);
+    doc.text("VENI PACKERS - EMPLOYEE ATTENDANCE REPORT", 14, 15);
     doc.setFontSize(10);
-    doc.text(`Location: ${selectedLocationName}    Employee: ${employeeId === "all" ? "All Employees" : (employees.find((item) => String(item._id) === String(employeeId))?.name || "-")}`, 14, 22);
+    doc.text(`Location: ${selectedLocationName || "-"}`, 14, 22);
     doc.text(`Period: ${period}`, 14, 28);
 
-    const rows = getExportRows();
-    const headers = Object.keys(rows[0] || {});
-    autoTable(doc, {
-      startY: 34,
-      head: [headers],
-      body: rows.map((row) => headers.map((header) => String(row[header] ?? "-"))),
-      styles: { fontSize: 6.5, cellPadding: 1.8, overflow: "linebreak" },
-      headStyles: { fillColor: [41, 67, 102] },
-      margin: { left: 10, right: 10 },
-      horizontalPageBreak: true,
-      horizontalPageBreakRepeat: [0, 1, 2],
+    filteredEmployees.forEach((employee, index) => {
+      if (index > 0) doc.addPage("a4", "landscape");
+      const { dayRows, overall } = getEmployeeReport(employee);
+
+      doc.setFontSize(13);
+      doc.setTextColor(25, 55, 90);
+      doc.text(`${index + 1}. Employee: ${employee.name || "-"}`, 14, 38);
+
+      const headers = ["Date", "Day", "Status", "Work", "Transfer", "Transfer Location", "Working Hrs", "OT Hrs", "Advance (₹)"];
+      autoTable(doc, {
+        startY: 43,
+        head: [headers],
+        body: dayRows.map((row) => [
+          row.Date, row.Day, row.Status, row.Work, row.Transfer,
+          row["Transfer Location"], row["Working Hours"], row["OT Hours"],
+          row["Advance (₹)"],
+        ]),
+        styles: { fontSize: 7.5, cellPadding: 2, overflow: "linebreak" },
+        headStyles: { fillColor: [41, 67, 102] },
+        margin: { left: 14, right: 14 },
+      });
+
+      const overallY = (doc.lastAutoTable?.finalY || 55) + 9;
+      doc.setFontSize(11);
+      doc.setTextColor(25, 55, 90);
+      doc.text("Overall Details", 14, overallY);
+      autoTable(doc, {
+        startY: overallY + 4,
+        head: [["Working", "Half Day", "Leave", "Permission", "Absent", "Transfer Days", "Total Working Hrs", "Total OT Hrs", "Total Advance (₹)"]],
+        body: [[
+          overall.Working,
+          overall["Half Day"],
+          overall.Leave,
+          overall.Permission,
+          overall.Absent,
+          overall["Transfer Days"],
+          Number(overall["Total Working Hours"].toFixed(2)),
+          Number(overall["Total OT Hours"].toFixed(2)),
+          Number(overall["Total Advance (₹)"].toFixed(2)),
+        ]],
+        styles: { fontSize: 7.5, cellPadding: 2 },
+        headStyles: { fillColor: [22, 128, 74] },
+        margin: { left: 14, right: 14 },
+      });
     });
 
-    if (!isTodayView) {
-      const finalY = doc.lastAutoTable?.finalY || 34;
-      doc.addPage("a4", "landscape");
-      doc.setFontSize(13);
-      doc.text(`Weekly Summary - ${selectedLocationName}`, 14, 15);
-      const summaryRows = getExportSummaryRows();
-      const summaryHeaders = Object.keys(summaryRows[0] || {});
-      autoTable(doc, {
-        startY: 21,
-        head: [summaryHeaders],
-        body: summaryRows.map((row) => summaryHeaders.map((header) => String(row[header] ?? "-"))),
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: [41, 67, 102] },
-      });
-    }
-
     doc.save(getExportFileName("pdf"));
-    showToast("success", "PDF Downloaded", "Attendance PDF file downloaded successfully.");
+    showToast("success", "PDF Downloaded", "Employee-wise attendance PDF downloaded successfully.");
   };
 
   return (
