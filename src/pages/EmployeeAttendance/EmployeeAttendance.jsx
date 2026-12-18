@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import * as XLSX from "xlsx";
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
 import BulkAttendance from "./BulkAttendance";
 
 import {
@@ -13,6 +16,8 @@ import {
   Users,
   CheckCircle,
   AlertCircle,
+  FileSpreadsheet,
+  FileText,
 } from "lucide-react";
 
 import Sidebar from "../../components/layout/Sidebar";
@@ -1284,6 +1289,163 @@ const currentWeekAttendance = useMemo(() => {
   const selectedLocationName =
     getLocationName(location);
 
+  /* =========================================================
+     EXPORT HELPERS - PDF / EXCEL
+  ========================================================= */
+
+  const getExportRows = () => {
+    const daysToExport = isTodayView
+      ? WEEK_DAYS.filter((day) => day.key === todayKey)
+      : WEEK_DAYS;
+
+    return filteredEmployees.map((employee, index) => {
+      const row = {
+        "S.No": index + 1,
+        Employee: employee.name || "-",
+        Location: selectedLocationName || "-",
+      };
+
+      daysToExport.forEach((day) => {
+        const dateIndex = WEEK_DAYS.findIndex((item) => item.key === day.key);
+        const date = isTodayView ? today : weekDates[dateIndex];
+        const details = employee.details?.[day.key] || {};
+        const status = employee.attendance?.[day.key] || "-";
+        const prefix = isTodayView
+          ? ""
+          : `${day.label} (${formatDate(date)}) - `;
+
+        row[`${prefix}Status`] = status;
+        row[`${prefix}Working Category`] = details.workCategory || "-";
+        row[`${prefix}Transfer`] = details.transferWorker ? "Yes" : "No";
+        row[`${prefix}Transfer Location`] = details.toLocation
+          ? getLocationName(details.toLocation)
+          : "-";
+        row[`${prefix}Punch In`] = details.punchIn || "-";
+        row[`${prefix}Punch Out`] = details.punchOut || "-";
+        row[`${prefix}Working Hours`] = formatWorkingHours(details.workingHours);
+        row[`${prefix}OT Hours`] = details.otApplicable
+          ? Number(details.otHours || 0)
+          : 0;
+        row[`${prefix}Advance (₹)`] = Number(details.advanceAmount || 0);
+        row[`${prefix}Advance Remark`] = details.advanceRemark || "-";
+        row[`${prefix}Remark`] = details.remark || "-";
+      });
+
+      return row;
+    });
+  };
+
+  const getExportSummaryRows = () =>
+    WEEK_DAYS.map((day, index) => {
+      const summary = getSummary(day.key);
+      return {
+        Date: weekDates[index].toLocaleDateString("en-GB", {
+          weekday: "short",
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        Working: summary.Working,
+        "Half Day": summary["Half Day"],
+        Leave: summary.Leave,
+        Permission: summary.Permission,
+        Absent: summary.Absent,
+        "OT Hours": summary.otHours,
+        "Advance (₹)": summary.advanceAmount,
+        "Total Employees": filteredEmployees.length,
+      };
+    });
+
+  const getExportFileName = (extension) => {
+    const safeLocation = (selectedLocationName || "Location")
+      .replace(/[^a-z0-9-_]/gi, "_");
+    const safeEmployee = employeeId === "all"
+      ? "All_Employees"
+      : (employees.find((item) => String(item._id) === String(employeeId))?.name || "Employee")
+          .replace(/[^a-z0-9-_]/gi, "_");
+    const dateLabel = isTodayView
+      ? formatDateKey(today)
+      : `${formatDateKey(weekStart)}_to_${formatDateKey(weekEnd)}`;
+    return `Attendance_${safeLocation}_${safeEmployee}_${dateLabel}.${extension}`;
+  };
+
+  const handleExportExcel = () => {
+    if (!filteredEmployees.length) {
+      showToast("error", "No Data", "No attendance records available for the selected filters.");
+      return;
+    }
+
+    const workbook = XLSX.utils.book_new();
+    const attendanceRows = getExportRows();
+    const attendanceSheet = XLSX.utils.json_to_sheet(attendanceRows);
+    attendanceSheet["!cols"] = Object.keys(attendanceRows[0] || {}).map((key) => ({
+      wch: Math.min(Math.max(key.length + 4, 14), 28),
+    }));
+    XLSX.utils.book_append_sheet(workbook, attendanceSheet, "Attendance");
+
+    if (!isTodayView) {
+      const summarySheet = XLSX.utils.json_to_sheet(getExportSummaryRows());
+      summarySheet["!cols"] = [
+        { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
+        { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 18 },
+      ];
+      XLSX.utils.book_append_sheet(workbook, summarySheet, "Weekly Summary");
+    }
+
+    XLSX.writeFile(workbook, getExportFileName("xlsx"));
+    showToast("success", "Excel Downloaded", "Attendance Excel file downloaded successfully.");
+  };
+
+  const handleExportPdf = () => {
+    if (!filteredEmployees.length) {
+      showToast("error", "No Data", "No attendance records available for the selected filters.");
+      return;
+    }
+
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const title = isTodayView ? "Employee Attendance - Today" : "Employee Attendance - Weekly Report";
+    const period = isTodayView
+      ? formatDate(today)
+      : `${formatDate(weekStart)} - ${formatDate(weekEnd)}`;
+
+    doc.setFontSize(16);
+    doc.text(title, 14, 15);
+    doc.setFontSize(10);
+    doc.text(`Location: ${selectedLocationName}    Employee: ${employeeId === "all" ? "All Employees" : (employees.find((item) => String(item._id) === String(employeeId))?.name || "-")}`, 14, 22);
+    doc.text(`Period: ${period}`, 14, 28);
+
+    const rows = getExportRows();
+    const headers = Object.keys(rows[0] || {});
+    autoTable(doc, {
+      startY: 34,
+      head: [headers],
+      body: rows.map((row) => headers.map((header) => String(row[header] ?? "-"))),
+      styles: { fontSize: 6.5, cellPadding: 1.8, overflow: "linebreak" },
+      headStyles: { fillColor: [41, 67, 102] },
+      margin: { left: 10, right: 10 },
+      horizontalPageBreak: true,
+      horizontalPageBreakRepeat: [0, 1, 2],
+    });
+
+    if (!isTodayView) {
+      const finalY = doc.lastAutoTable?.finalY || 34;
+      doc.addPage("a4", "landscape");
+      doc.setFontSize(13);
+      doc.text(`Weekly Summary - ${selectedLocationName}`, 14, 15);
+      const summaryRows = getExportSummaryRows();
+      const summaryHeaders = Object.keys(summaryRows[0] || {});
+      autoTable(doc, {
+        startY: 21,
+        head: [summaryHeaders],
+        body: summaryRows.map((row) => summaryHeaders.map((header) => String(row[header] ?? "-"))),
+        styles: { fontSize: 8, cellPadding: 2 },
+        headStyles: { fillColor: [41, 67, 102] },
+      });
+    }
+
+    doc.save(getExportFileName("pdf"));
+    showToast("success", "PDF Downloaded", "Attendance PDF file downloaded successfully.");
+  };
 
   return (
     <div className="employee-attendance-layout">
@@ -1491,6 +1653,28 @@ const currentWeekAttendance = useMemo(() => {
 
               </div>
 
+
+              <button
+                type="button"
+                className="today-btn"
+                onClick={handleExportExcel}
+                disabled={loading || filteredEmployees.length === 0}
+                title="Download filtered attendance as Excel"
+              >
+                <FileSpreadsheet size={17} />
+                Excel
+              </button>
+
+              <button
+                type="button"
+                className="today-btn"
+                onClick={handleExportPdf}
+                disabled={loading || filteredEmployees.length === 0}
+                title="Download filtered attendance as PDF"
+              >
+                <FileText size={17} />
+                PDF
+              </button>
 
               <button
                 type="button"
