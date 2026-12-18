@@ -602,10 +602,24 @@ function CustomerDelivery() {
             .toLowerCase()
             .replace(/[^a-z0-9]/g, "");
 
-          const fieldKey =
-            compactFieldName === "reaper" || compactFieldName === "otherreaper"
-              ? "reaper"
-              : originalFieldName.toLowerCase();
+          // Map delivery display names to the actual dynamic stock keys.
+          // Example: "Wooden Box-850*850*1000mm" is stored in values.box.
+          let fieldKey = compactFieldName;
+
+          if (
+            compactFieldName === "reaper" ||
+            compactFieldName === "otherreaper"
+          ) {
+            fieldKey = "reaper";
+          } else if (
+            compactFieldName === "box" ||
+            compactFieldName.includes("woodenbox") ||
+            compactFieldName.includes("pinewoodbox")
+          ) {
+            fieldKey = "box";
+          } else if (compactFieldName.includes("pallet")) {
+            fieldKey = "pallet";
+          }
 
           if (!categoryId || !productId || !fieldKey) {
             requiredStock.set(`invalid-${product._id}-${field.fieldId}`, {
@@ -651,9 +665,12 @@ function CustomerDelivery() {
             getId(stock.productId) === required.productId
         );
 
-        const available = Number(
-          stockRecord?.values?.[required.fieldKey] ?? 0
-        );
+        const stockValues = stockRecord?.values;
+        const availableValue =
+          stockValues instanceof Map
+            ? stockValues.get(required.fieldKey)
+            : stockValues?.[required.fieldKey];
+        const available = Number(availableValue ?? 0);
 
         if (!stockRecord || available < required.required) {
           insufficientStock.push(
