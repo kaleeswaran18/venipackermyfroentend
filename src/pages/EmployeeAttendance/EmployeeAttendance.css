@@ -2622,3 +2622,107 @@
     flex: 1 1 0;
   }
 }
+
+/* =========================================================
+   FILTER TOOLBAR - KEEP ALL CONTROLS IN ONE ROW ON DESKTOP
+   Week navigation | Location | Employee | Excel | PDF | Refresh
+========================================================= */
+.employee-attendance-filter-card {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-end !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+}
+
+.employee-attendance-filter-card .week-navigation {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  flex-wrap: nowrap !important;
+  gap: 7px !important;
+}
+
+.employee-attendance-filter-card .week-navigation > button {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-left: 9px;
+  padding-right: 9px;
+  white-space: nowrap;
+}
+
+.employee-attendance-filter-card .week-navigation .week-picker-btn {
+  flex: 1 1 220px;
+  min-width: 190px;
+}
+
+.employee-attendance-filter-card .attendance-filters {
+  flex: 0 0 auto !important;
+  min-width: 0 !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-end !important;
+  gap: 8px !important;
+}
+
+.employee-attendance-filter-card .attendance-filter-group {
+  flex: 0 1 145px;
+  min-width: 120px !important;
+}
+
+.employee-attendance-filter-card .attendance-filter-group.employee-filter {
+  flex-basis: 155px;
+  min-width: 130px !important;
+}
+
+.employee-attendance-filter-card .attendance-export-actions {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  margin-top: 0 !important;
+  justify-content: flex-start !important;
+  gap: 7px !important;
+}
+
+.employee-attendance-filter-card .attendance-export-actions .today-btn {
+  min-width: 78px !important;
+  padding-left: 9px !important;
+  padding-right: 9px !important;
+}
+
+.employee-attendance-filter-card > .refresh-attendance-btn {
+  flex: 0 0 42px !important;
+}
+
+@media (max-width: 1350px) {
+  .employee-attendance-filter-card {
+    flex-wrap: wrap !important;
+  }
+
+  .employee-attendance-filter-card .week-navigation {
+    flex: 1 1 100% !important;
+  }
+
+  .employee-attendance-filter-card .attendance-filters {
+    flex: 1 1 auto !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .employee-attendance-filter-card {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+
+  .employee-attendance-filter-card .week-navigation,
+  .employee-attendance-filter-card .attendance-filters {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+  }
+
+  .employee-attendance-filter-card .attendance-export-actions {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+
+  .employee-attendance-filter-card .attendance-export-actions .today-btn {
+    flex: 1 1 0 !important;
+  }
+}
