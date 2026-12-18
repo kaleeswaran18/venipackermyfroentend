@@ -2588,3 +2588,37 @@
   overflow: visible;
   padding-right: 0;
 }
+
+
+/* Keep attendance export buttons on a separate row below the filters */
+.attendance-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.attendance-export-actions {
+  flex: 0 0 100%;
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.attendance-export-actions .today-btn {
+  flex: 0 0 auto;
+  min-width: 105px;
+}
+
+@media (max-width: 768px) {
+  .attendance-export-actions {
+    justify-content: stretch;
+  }
+
+  .attendance-export-actions .today-btn {
+    flex: 1 1 0;
+  }
+}

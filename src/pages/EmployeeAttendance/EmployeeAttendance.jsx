@@ -1654,27 +1654,29 @@ const currentWeekAttendance = useMemo(() => {
               </div>
 
 
-              <button
-                type="button"
-                className="today-btn"
-                onClick={handleExportExcel}
-                disabled={loading || filteredEmployees.length === 0}
-                title="Download filtered attendance as Excel"
-              >
-                <FileSpreadsheet size={17} />
-                Excel
-              </button>
+              <div className="attendance-export-actions">
+                <button
+                  type="button"
+                  className="today-btn"
+                  onClick={handleExportExcel}
+                  disabled={loading || filteredEmployees.length === 0}
+                  title="Download filtered attendance as Excel"
+                >
+                  <FileSpreadsheet size={17} />
+                  Excel
+                </button>
 
-              <button
-                type="button"
-                className="today-btn"
-                onClick={handleExportPdf}
-                disabled={loading || filteredEmployees.length === 0}
-                title="Download filtered attendance as PDF"
-              >
-                <FileText size={17} />
-                PDF
-              </button>
+                <button
+                  type="button"
+                  className="today-btn"
+                  onClick={handleExportPdf}
+                  disabled={loading || filteredEmployees.length === 0}
+                  title="Download filtered attendance as PDF"
+                >
+                  <FileText size={17} />
+                  PDF
+                </button>
+              </div>
 
               <button
                 type="button"
