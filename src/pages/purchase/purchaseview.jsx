@@ -1049,12 +1049,91 @@ function PurchaseView() {
                       ? Number(overallMatch[3].replace(/,/g, "")) || 0
                       : Number(purchase.totalAmount || 0);
 
+                    // Bill Quantity, Received Quantity and Rate Details
+                    const billQuantityMatch = normalizedRemarks.match(
+                      /Bill Quantity\s*=\s*([\d,]+(?:\.\d+)?)\s*([a-z]+)/i
+                    );
+
+                    const receivedQuantityMatch = normalizedRemarks.match(
+                      /Received Quantity\s*=\s*([\d,]+(?:\.\d+)?)\s*([a-z]+)/i
+                    );
+
+                    const actualRateMatch = normalizedRemarks.match(
+                      /Actual Rate\s*=\s*₹?\s*([\d,]+(?:\.\d+)?)\s*\/\s*([a-z]+)/i
+                    );
+
+                    const effectiveRateMatch = normalizedRemarks.match(
+                      /effective rate\s*₹?\s*([\d,]+(?:\.\d+)?)\s*\/\s*([a-z]+)/i
+                    );
+
+                    const parseNumber = (value) =>
+                      Number(String(value || "").replace(/,/g, "")) || 0;
+
+                    const purchaseQuantityDetails = {
+                      billQuantity: billQuantityMatch
+                        ? parseNumber(billQuantityMatch[1])
+                        : null,
+                      billUnit: billQuantityMatch?.[2] || "",
+                      receivedQuantity: receivedQuantityMatch
+                        ? parseNumber(receivedQuantityMatch[1])
+                        : null,
+                      receivedUnit: receivedQuantityMatch?.[2] || "",
+                      actualRate: actualRateMatch
+                        ? parseNumber(actualRateMatch[1])
+                        : null,
+                      actualRateUnit: actualRateMatch?.[2] || "",
+                      effectiveRate: effectiveRateMatch
+                        ? parseNumber(effectiveRateMatch[1])
+                        : null,
+                      effectiveRateUnit: effectiveRateMatch?.[2] || "",
+                    };
+
+                    const hasPurchaseQuantityDetails =
+                      purchaseQuantityDetails.billQuantity !== null ||
+                      purchaseQuantityDetails.receivedQuantity !== null ||
+                      purchaseQuantityDetails.actualRate !== null ||
+                      purchaseQuantityDetails.effectiveRate !== null;
+
                     return (
                       <>
                         {otherLines.length > 0 && (
                           <p className="pv-remarks-text">
                             {otherLines.join("\n")}
                           </p>
+                        )}
+
+                        {hasPurchaseQuantityDetails && (
+                          <div className="pv-remarks-amount-group">
+                            <div className="pv-remarks-subtitle">
+                              Purchase Quantity & Rate Details
+                            </div>
+
+                            <div className="pv-grid">
+                              {purchaseQuantityDetails.billQuantity !== null && (
+                                <Info label="Bill Quantity">
+                                  {purchaseQuantityDetails.billQuantity.toLocaleString("en-IN")} {purchaseQuantityDetails.billUnit}
+                                </Info>
+                              )}
+
+                              {purchaseQuantityDetails.receivedQuantity !== null && (
+                                <Info label="Received Quantity">
+                                  {purchaseQuantityDetails.receivedQuantity.toLocaleString("en-IN")} {purchaseQuantityDetails.receivedUnit}
+                                </Info>
+                              )}
+
+                              {purchaseQuantityDetails.actualRate !== null && (
+                                <Info label="Actual Rate">
+                                  {formatMoney(purchaseQuantityDetails.actualRate)} / {purchaseQuantityDetails.actualRateUnit}
+                                </Info>
+                              )}
+
+                              {purchaseQuantityDetails.effectiveRate !== null && (
+                                <Info label="Effective Rate">
+                                  {formatMoney(purchaseQuantityDetails.effectiveRate)} / {purchaseQuantityDetails.effectiveRateUnit}
+                                </Info>
+                              )}
+                            </div>
+                          </div>
                         )}
 
                         {stockRows.length > 0 && (
