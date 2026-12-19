@@ -795,6 +795,44 @@ function FinanceTransaction() {
   const balance = totalIncome - totalExpense;
 
   // =========================================================
+  // CATEGORY-WISE AND LOCATION-WISE BREAKDOWN
+  // Uses the same month/date/location/type/mode filters as the table.
+  // =========================================================
+
+  const summaryTransactions = filteredTransactions.filter(
+    (item) => !item.isDeleted
+  );
+
+  const buildBreakdown = (getGroupName) => {
+    const groups = new Map();
+
+    summaryTransactions.forEach((transaction) => {
+      const groupName = getGroupName(transaction) || "Uncategorized";
+      const key = String(groupName).trim() || "Uncategorized";
+
+      if (!groups.has(key)) {
+        groups.set(key, { name: key, income: 0, expense: 0, total: 0 });
+      }
+
+      const group = groups.get(key);
+      const amount = Number(transaction.amount || 0);
+
+      if (transaction.type === "income") {
+        group.income += amount;
+      } else if (transaction.type === "expense") {
+        group.expense += amount;
+      }
+
+      group.total = group.income + group.expense;
+    });
+
+    return Array.from(groups.values()).sort((a, b) => b.total - a.total);
+  };
+
+  const categoryBreakdown = buildBreakdown(getCategoryName);
+  const locationBreakdown = buildBreakdown(getLocationName);
+
+  // =========================================================
   // EXPORT (same filters as the table)
   // =========================================================
 
@@ -912,6 +950,136 @@ function FinanceTransaction() {
             </div>
 
           </div>
+
+          {/* CATEGORY / LOCATION BREAKDOWN */}
+
+          <section
+            className="finance-transaction-summary-breakdowns"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+              gap: 16,
+              marginBottom: 22,
+            }}
+          >
+            <div
+              className="finance-transaction-table-card"
+              style={{ padding: 18, minWidth: 0 }}
+            >
+              <div style={{ marginBottom: 14 }}>
+                <h2 style={{ margin: 0 }}>Category-wise Total</h2>
+                <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 13 }}>
+                  Category-wise income and expense for the selected filters.
+                </p>
+              </div>
+
+              <div style={{ overflowX: "auto" }}>
+                <table className="finance-transaction-table">
+                  <thead>
+                    <tr>
+                      <th>Category</th>
+                      <th style={{ textAlign: "right" }}>Income</th>
+                      <th style={{ textAlign: "right" }}>Expense</th>
+                      <th style={{ textAlign: "right" }}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {categoryBreakdown.length ? (
+                      categoryBreakdown.map((item) => (
+                        <tr key={item.name}>
+                          <td><strong>{item.name}</strong></td>
+                          <td style={{ textAlign: "right" }}>{formatAmount(item.income)}</td>
+                          <td style={{ textAlign: "right" }}>{formatAmount(item.expense)}</td>
+                          <td style={{ textAlign: "right" }}><strong>{formatAmount(item.total)}</strong></td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={4} style={{ textAlign: "center", padding: 18 }}>
+                          No category totals for the selected filters.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  {categoryBreakdown.length > 0 && (
+                    <tfoot>
+                      <tr>
+                        <th>Grand Total</th>
+                        <th style={{ textAlign: "right" }}>
+                          {formatAmount(categoryBreakdown.reduce((sum, item) => sum + item.income, 0))}
+                        </th>
+                        <th style={{ textAlign: "right" }}>
+                          {formatAmount(categoryBreakdown.reduce((sum, item) => sum + item.expense, 0))}
+                        </th>
+                        <th style={{ textAlign: "right" }}>
+                          {formatAmount(categoryBreakdown.reduce((sum, item) => sum + item.total, 0))}
+                        </th>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+
+            <div
+              className="finance-transaction-table-card"
+              style={{ padding: 18, minWidth: 0 }}
+            >
+              <div style={{ marginBottom: 14 }}>
+                <h2 style={{ margin: 0 }}>Location-wise Total</h2>
+                <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 13 }}>
+                  Location-wise income and expense for the selected filters.
+                </p>
+              </div>
+
+              <div style={{ overflowX: "auto" }}>
+                <table className="finance-transaction-table">
+                  <thead>
+                    <tr>
+                      <th>Location</th>
+                      <th style={{ textAlign: "right" }}>Income</th>
+                      <th style={{ textAlign: "right" }}>Expense</th>
+                      <th style={{ textAlign: "right" }}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {locationBreakdown.length ? (
+                      locationBreakdown.map((item) => (
+                        <tr key={item.name}>
+                          <td><strong>{item.name}</strong></td>
+                          <td style={{ textAlign: "right" }}>{formatAmount(item.income)}</td>
+                          <td style={{ textAlign: "right" }}>{formatAmount(item.expense)}</td>
+                          <td style={{ textAlign: "right" }}><strong>{formatAmount(item.total)}</strong></td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={4} style={{ textAlign: "center", padding: 18 }}>
+                          No location totals for the selected filters.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  {locationBreakdown.length > 0 && (
+                    <tfoot>
+                      <tr>
+                        <th>Grand Total</th>
+                        <th style={{ textAlign: "right" }}>
+                          {formatAmount(locationBreakdown.reduce((sum, item) => sum + item.income, 0))}
+                        </th>
+                        <th style={{ textAlign: "right" }}>
+                          {formatAmount(locationBreakdown.reduce((sum, item) => sum + item.expense, 0))}
+                        </th>
+                        <th style={{ textAlign: "right" }}>
+                          {formatAmount(locationBreakdown.reduce((sum, item) => sum + item.total, 0))}
+                        </th>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          </section>
 
           {/* FORM */}
 
