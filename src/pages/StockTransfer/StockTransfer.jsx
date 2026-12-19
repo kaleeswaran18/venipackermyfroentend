@@ -24,6 +24,22 @@ const getTodayInputDate = () => {
   return `${year}-${month}-${day}`;
 };
 
+const getDateInputValue = (value) => {
+  if (!value) return getTodayInputDate();
+
+  // Preserve the calendar date from ISO strings without timezone shifting.
+  const datePart = String(value).match(/^\\d{4}-\\d{2}-\\d{2}/);
+  if (datePart) return datePart[0];
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return getTodayInputDate();
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const EMPTY_FORM = {
   fromLocation: OFFICE_LOCATION_ID, toLocation: "", transferDate: getTodayInputDate(),
   itemType: "", category: "", stockId: "", quantity: "", unit: "", pieces: [], remarks: "",
@@ -69,7 +85,8 @@ function StockTransfer() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [editingTransfer, setEditingTransfer] = useState(null);
   const [editForm, setEditForm] = useState({
-    quantity: "", unit: "", pieces: [], remarks: "", isNewItem: false,
+    quantity: "", unit: "", pieces: [], transferDate: getTodayInputDate(),
+    remarks: "", isNewItem: false,
   });
   const [toast, setToast] = useState({ show: false, type: "", message: "" });
   const toastTimer = useRef(null);
@@ -321,6 +338,7 @@ function StockTransfer() {
         pieceSizeId: getId(piece.pieceSizeId),
         count: String(piece.count ?? ""),
       })),
+      transferDate: getDateInputValue(transfer.transferDate),
       remarks: transfer.remarks || "",
       isNewItem: getTransferIsNewItem(transfer),
     });
@@ -330,7 +348,10 @@ function StockTransfer() {
     event.preventDefault();
     if (!editingTransfer) return;
 
-    const payload = { remarks: editForm.remarks };
+    const payload = {
+      remarks: editForm.remarks,
+      transferDate: editForm.transferDate,
+    };
     if (editForm.isNewItem) {
       payload.pieces = editForm.pieces
         .filter((piece) => Number(piece.count) > 0)
@@ -765,6 +786,21 @@ function StockTransfer() {
               <button type="button" onClick={() => setEditingTransfer(null)} aria-label="Close">
                 <X size={19} />
               </button>
+            </div>
+
+            <div className="st-field">
+              <label htmlFor="st-edit-transfer-date">Stock Transfer Date *</label>
+              <input
+                id="st-edit-transfer-date"
+                type="date"
+                value={editForm.transferDate}
+                max={getTodayInputDate()}
+                onChange={(event) => setEditForm((previous) => ({
+                  ...previous,
+                  transferDate: event.target.value,
+                }))}
+                required
+              />
             </div>
 
             {editForm.isNewItem ? (
