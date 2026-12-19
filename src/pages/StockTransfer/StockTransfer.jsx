@@ -16,9 +16,17 @@ const STOCK_TYPES = [
 
 const OFFICE_LOCATION_ID = "6b0d245a4aa84bd10eb2aabd";
 
+const getTodayInputDate = () => {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const EMPTY_FORM = {
-  fromLocation: OFFICE_LOCATION_ID, toLocation: "", itemType: "", category: "",
-  stockId: "", quantity: "", unit: "", pieces: [], remarks: "",
+  fromLocation: OFFICE_LOCATION_ID, toLocation: "", transferDate: getTodayInputDate(),
+  itemType: "", category: "", stockId: "", quantity: "", unit: "", pieces: [], remarks: "",
 };
 
 const getArray = (response) => {
@@ -246,6 +254,7 @@ function StockTransfer() {
     const payload = {
       fromLocation: form.fromLocation,
       toLocation: form.toLocation,
+      transferDate: form.transferDate,
       itemType: form.itemType,
       referenceId: getId(selectedStock.referenceId),
       remarks: form.remarks.trim(),
@@ -488,6 +497,21 @@ function StockTransfer() {
                     ))}
                 </select>
               </div>
+            </div>
+
+            <div className="st-field st-select-field">
+              <label htmlFor="st-transfer-date">Stock Transfer Date *</label>
+              <input
+                id="st-transfer-date"
+                type="date"
+                value={form.transferDate}
+                max={getTodayInputDate()}
+                onChange={(event) => setField("transferDate", event.target.value)}
+                required
+              />
+              <small className="st-hint">
+                Select the date on which the stock was actually transferred.
+              </small>
             </div>
 
             <div className="st-divider" />
