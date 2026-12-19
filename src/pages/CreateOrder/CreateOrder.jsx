@@ -102,6 +102,14 @@ const createInitialProduct = () => ({
   amount: "",
 });
 
+// Manual description row. Amount is always calculated from quantity * rate.
+const createInitialDescription = () => ({
+  id: Date.now() + Math.random(),
+  description: "",
+  quantity: "",
+  rate: "",
+});
+
 // =========================================================
 // INITIAL FORM
 // =========================================================
@@ -211,6 +219,7 @@ function CreateOrder() {
   const [amountMasters, setAmountMasters] = useState([]);
   const [productError, setProductError] = useState("");
   const [products, setProducts] = useState([createInitialProduct()]);
+  const [descriptionItems, setDescriptionItems] = useState([]);
 
   // PAYMENTS
   const createEmptyPayment = () => ({
@@ -741,16 +750,45 @@ function CreateOrder() {
     );
   };
 
+  const getDescriptionAmount = (item) => {
+    const quantity = Number(item.quantity || 0);
+    const rate = Number(item.rate || 0);
+    return quantity * rate;
+  };
+
+  const handleDescriptionChange = (id, field, value) => {
+    setDescriptionItems((prev) =>
+      prev.map((item) => item.id === id ? { ...item, [field]: value } : item)
+    );
+  };
+
+  const handleAddDescription = () => {
+    setDescriptionItems((prev) => [...prev, createInitialDescription()]);
+  };
+
+  const handleDeleteDescription = (id) => {
+    setDescriptionItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
   // =======================================================
   // SUB TOTAL + TAX + TOTAL
   // =======================================================
 
-  const subTotal = useMemo(() => {
+  const productSubTotal = useMemo(() => {
     return products.reduce(
       (total, product) => total + getProductAmount(product),
       0
     );
-  }, [products]);
+  }, [products, categoryFields, amountMasters]);
+
+  const descriptionSubTotal = useMemo(() => {
+    return descriptionItems.reduce(
+      (total, item) => total + getDescriptionAmount(item),
+      0
+    );
+  }, [descriptionItems]);
+
+  const subTotal = productSubTotal + descriptionSubTotal;
 
   const taxAmount = useMemo(() => {
     const percentage = Number(formData.taxPercentage || 0);
@@ -947,6 +985,7 @@ function CreateOrder() {
     setFormData(initialFormData);
 
     setProducts([createInitialProduct()]);
+    setDescriptionItems([]);
 
     setPaymentHistory([]);
     closePaymentModal();
@@ -1078,6 +1117,30 @@ function CreateOrder() {
       }
     }
 
+    const activeDescriptions = descriptionItems.filter((item) =>
+      item.description?.trim() || item.quantity !== "" || item.rate !== ""
+    );
+
+    for (let i = 0; i < activeDescriptions.length; i++) {
+      const item = activeDescriptions[i];
+      if (!item.description?.trim()) {
+        showToast("error", `Description ${i + 1}: please enter description.`);
+        return;
+      }
+      if (item.quantity === "" || Number(item.quantity) <= 0) {
+        showToast("error", `Description ${i + 1}: quantity must be greater than 0.`);
+        return;
+      }
+      if (item.rate === "" || Number(item.rate) < 0) {
+        showToast("error", `Description ${i + 1}: please enter a valid rate.`);
+        return;
+      }
+      if (!Number.isFinite(Number(item.quantity)) || !Number.isFinite(Number(item.rate))) {
+        showToast("error", `Description ${i + 1}: quantity and rate must be valid numbers.`);
+        return;
+      }
+    }
+
     const taxPercentage = Number(formData.taxPercentage || 0);
 
     if (taxPercentage < 0 || taxPercentage > 100) {
@@ -1127,6 +1190,13 @@ function CreateOrder() {
       };
     });
 
+    const orderDescriptionItems = activeDescriptions.map((item) => ({
+      description: item.description.trim(),
+      quantity: Number(item.quantity),
+      rate: Number(item.rate),
+      amount: Math.round(getDescriptionAmount(item) * 100) / 100,
+    }));
+
     // PAYLOAD
     const orderData = {
       source: "From Enquiry",
@@ -1159,6 +1229,7 @@ function CreateOrder() {
       endDate: formData.endDate,
 
       products: orderProducts,
+      descriptions: orderDescriptionItems,
 
       subTotal,
 
@@ -1353,6 +1424,18 @@ function CreateOrder() {
 
     closePaymentModal();
 
+    // DESCRIPTION DETAILS
+    setDescriptionItems(
+      Array.isArray(order.descriptions)
+        ? order.descriptions.map((item) => ({
+            id: item._id || Date.now() + Math.random(),
+            description: item.description || "",
+            quantity: item.quantity ?? "",
+            rate: item.rate ?? "",
+          }))
+        : []
+    );
+
     // PRODUCTS
     setProducts(
       order.products?.length
@@ -1536,6 +1619,18 @@ function CreateOrder() {
         }))
       );
 
+      const descriptionRows = filteredOrders.flatMap((order) =>
+        (Array.isArray(order.descriptions) ? order.descriptions : []).map((item, index) => ({
+          "Order No": order.orderNo || "-",
+          "Company": getOrderCompanyName(order),
+          "S.No": index + 1,
+          "Description": item.description || "-",
+          "Quantity": Number(item.quantity || 0),
+          "Rate (Rs.)": Number(item.rate || 0),
+          "Amount (Rs.)": Number(item.amount ?? (Number(item.quantity || 0) * Number(item.rate || 0))),
+        }))
+      );
+
       const paymentRows = filteredOrders.flatMap((order) =>
         (Array.isArray(order.paymentHistory) ? order.paymentHistory : []).map((payment, index) => ({
           "Order No": order.orderNo || "-",
@@ -1568,9 +1663,17 @@ function CreateOrder() {
         { wch: 18 }, { wch: 16 }, { wch: 22 }, { wch: 36 },
       ];
 
+      const descriptionsSheet = XLSX.utils.json_to_sheet(
+        descriptionRows.length ? descriptionRows : [{ Message: "No description rows for the selected filters." }]
+      );
+      descriptionsSheet["!cols"] = [
+        { wch: 16 }, { wch: 30 }, { wch: 7 }, { wch: 36 }, { wch: 14 }, { wch: 16 }, { wch: 18 },
+      ];
+
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Filtered Orders");
       XLSX.utils.book_append_sheet(workbook, productsSheet, "Products");
+      XLSX.utils.book_append_sheet(workbook, descriptionsSheet, "Descriptions");
       XLSX.utils.book_append_sheet(workbook, paymentsSheet, "Payments");
 
       // Add one dedicated worksheet per company, based on the SAME active
@@ -2384,6 +2487,94 @@ function CreateOrder() {
                   })}
                 </tbody>
               </table>
+            </div>
+
+            {/* DESCRIPTION DETAILS */}
+            <div style={{ padding: "16px 20px 4px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginBottom: "12px" }}>
+                <h3 style={{ margin: 0, fontSize: "15px", color: "#172033" }}>Description Details</h3>
+                <button
+                  type="button"
+                  className="add-product-btn"
+                  onClick={handleAddDescription}
+                >
+                  <Plus size={17} />
+                  Add Description
+                </button>
+              </div>
+
+              {descriptionItems.length > 0 && (
+                <div className="product-table-wrapper">
+                  <table className="product-table">
+                    <thead>
+                      <tr>
+                        <th>S.No</th>
+                        <th>Description <span>*</span></th>
+                        <th>Quantity <span>*</span></th>
+                        <th>Rate (₹) <span>*</span></th>
+                        <th>Amount (₹)</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {descriptionItems.map((item, index) => (
+                        <tr key={item.id}>
+                          <td className="serial-cell">{index + 1}</td>
+                          <td>
+                            <input
+                              type="text"
+                              value={item.description}
+                              onChange={(e) => handleDescriptionChange(item.id, "description", e.target.value)}
+                              placeholder="Enter description"
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="any"
+                              value={item.quantity}
+                              onChange={(e) => handleDescriptionChange(item.id, "quantity", e.target.value)}
+                              placeholder="Enter quantity"
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={item.rate}
+                              onChange={(e) => handleDescriptionChange(item.id, "rate", e.target.value)}
+                              placeholder="Enter rate"
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="text"
+                              value={`₹ ${formatAmount(getDescriptionAmount(item))}`}
+                              readOnly
+                              style={{ background: "#f0fdf4", fontWeight: 700 }}
+                            />
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="delete-product-btn"
+                              onClick={() => handleDeleteDescription(item.id)}
+                              title="Delete description"
+                            >
+                              <Trash2 size={17} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "10px", color: "#475569", fontSize: "13px" }}>
+                Description Sub Total: <strong style={{ marginLeft: "8px", color: "#172033" }}>₹ {formatAmount(descriptionSubTotal)}</strong>
+              </div>
             </div>
 
             {/* SUB TOTAL / TAX / TOTAL */}
