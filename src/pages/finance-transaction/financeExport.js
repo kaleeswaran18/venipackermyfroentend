@@ -302,7 +302,7 @@ const getPdfCategoryName = (item, getCategoryName) => {
 
 // ==========================================
 // PDF EXPORT
-// LOCATION → CATEGORY → TRANSACTIONS
+// DATE → LOCATION → TRANSACTIONS
 // ==========================================
 
 export function downloadPdf({
@@ -324,10 +324,7 @@ export function downloadPdf({
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
-  // ========================================
   // REPORT HEADER
-  // ========================================
-
   doc.setFontSize(16);
   doc.setFont(undefined, "bold");
   doc.text("Finance Transactions Report", 14, 14);
@@ -345,47 +342,26 @@ export function downloadPdf({
     28
   );
 
-  // ========================================
-  // GROUP TRANSACTIONS BY LOCATION
-  // ========================================
-
-  const locationGroups = new Map();
-
-  transactions.forEach((item) => {
-    const locationName = getPdfLocationName(
-      item,
-      getLocationName
-    );
-
-    if (!locationGroups.has(locationName)) {
-      locationGroups.set(locationName, []);
-    }
-
-    locationGroups.get(locationName).push(item);
-  });
-
-  const sortedLocations = [...locationGroups.entries()].sort(
-    (a, b) => a[0].localeCompare(b[0], "en")
-  );
-
-  const tableBody = [];
+  const body = [];
 
   let grandIncome = 0;
   let grandExpense = 0;
 
   // ========================================
-  // LOCATION LOOP
+  // GROUP BY DATE
   // ========================================
 
-  sortedLocations.forEach(([locationName, locationTransactions]) => {
-    let locationIncome = 0;
-    let locationExpense = 0;
+  const days = groupByDate(transactions);
 
-    // Location heading
-    tableBody.push([
+  days.forEach((day) => {
+    let dateIncome = 0;
+    let dateExpense = 0;
+
+    // DATE HEADING
+    body.push([
       {
-        content: `LOCATION: ${pdfText(locationName)}`,
-        colSpan: 8,
+        content: `DATE: ${pdfText(day.date)}`,
+        colSpan: 4,
         styles: {
           fontStyle: "bold",
           fillColor: [30, 64, 175],
@@ -397,175 +373,181 @@ export function downloadPdf({
     ]);
 
     // ======================================
-    // GROUP BY CATEGORY INSIDE LOCATION
+    // GROUP BY LOCATION INSIDE DATE
     // ======================================
 
-    const categoryGroups = new Map();
+    const locationGroups = new Map();
 
-    locationTransactions.forEach((item) => {
-      const categoryName = getPdfCategoryName(
+    day.items.forEach((item) => {
+      const location = getPdfLocationName(
         item,
-        getCategoryName
+        getLocationName
       );
 
-      if (!categoryGroups.has(categoryName)) {
-        categoryGroups.set(categoryName, []);
+      if (!locationGroups.has(location)) {
+        locationGroups.set(location, []);
       }
 
-      categoryGroups.get(categoryName).push(item);
+      locationGroups.get(location).push(item);
     });
 
-    const sortedCategories = [...categoryGroups.entries()].sort(
+    const sortedLocations = [...locationGroups.entries()].sort(
       (a, b) => a[0].localeCompare(b[0], "en")
     );
 
     // ======================================
-    // CATEGORY LOOP
+    // LOCATION LOOP
     // ======================================
 
-    sortedCategories.forEach(
-      ([categoryName, categoryTransactions]) => {
-        let categoryIncome = 0;
-        let categoryExpense = 0;
+    sortedLocations.forEach(([location, locationItems]) => {
+      let locationIncome = 0;
+      let locationExpense = 0;
 
-        // Category heading
-        tableBody.push([
-          {
-            content: `CATEGORY: ${pdfText(categoryName)}`,
-            colSpan: 8,
-            styles: {
-              fontStyle: "bold",
-              fillColor: [219, 234, 254],
-              textColor: [30, 41, 59],
-              fontSize: 9,
-              cellPadding: 2.5,
-            },
+      // LOCATION HEADING
+      body.push([
+        {
+          content: `LOCATION: ${pdfText(location)}`,
+          colSpan: 4,
+          styles: {
+            fontStyle: "bold",
+            fillColor: [219, 234, 254],
+            textColor: [30, 41, 59],
+            fontSize: 9,
+            cellPadding: 2.5,
           },
+        },
+      ]);
+
+      // SORT TRANSACTIONS BY TIME
+      const sortedItems = [...locationItems].sort(
+        (a, b) =>
+          new Date(a.transactionDate) -
+          new Date(b.transactionDate)
+      );
+
+      // ====================================
+      // TRANSACTION DETAILS
+      // ====================================
+
+      sortedItems.forEach((item) => {
+        const amount = Number(item.amount || 0);
+
+        const itemIncome =
+          item.type === "income" ? amount : 0;
+
+        const itemExpense =
+          item.type === "expense" ? amount : 0;
+
+        locationIncome += itemIncome;
+        locationExpense += itemExpense;
+
+        dateIncome += itemIncome;
+        dateExpense += itemExpense;
+
+        grandIncome += itemIncome;
+        grandExpense += itemExpense;
+
+        body.push([
+          pdfText(
+            getPdfCategoryName(item, getCategoryName)
+          ),
+          pdfText(item.description || "-"),
+          item.type === "income" ? money(amount) : "-",
+          item.type === "expense" ? money(amount) : "-",
         ]);
+      });
 
-        // Sort transactions by date
-        const sortedTransactions = [...categoryTransactions].sort(
-          (a, b) =>
-            new Date(a.transactionDate) -
-            new Date(b.transactionDate)
-        );
+      // ====================================
+      // LOCATION TOTAL
+      // ====================================
 
-        // ==================================
-        // INDIVIDUAL TRANSACTIONS
-        // ==================================
-
-        sortedTransactions.forEach((item) => {
-          const amount = Number(item.amount || 0);
-
-          const itemIncome =
-            item.type === "income" ? amount : 0;
-
-          const itemExpense =
-            item.type === "expense" ? amount : 0;
-
-          categoryIncome += itemIncome;
-          categoryExpense += itemExpense;
-
-          locationIncome += itemIncome;
-          locationExpense += itemExpense;
-
-          grandIncome += itemIncome;
-          grandExpense += itemExpense;
-
-          const dateKey = toDateKey(item.transactionDate);
-
-          tableBody.push([
-            dateKey ? showDate(dateKey) : "-",
-            showTime(item.transactionDate),
-            pdfText(item.type),
-            pdfText(item.entryMode),
-            pdfText(
-              String(item.paymentMethod || "-").replaceAll(
-                "_",
-                " "
-              )
-            ),
-            pdfText(item.description || "-"),
-            item.type === "income" ? money(amount) : "-",
-            item.type === "expense" ? money(amount) : "-",
-          ]);
-        });
-
-        // ==================================
-        // CATEGORY TOTAL
-        // ==================================
-
-        tableBody.push([
-          {
-            content: `Category Total - ${pdfText(categoryName)}`,
-            colSpan: 6,
-            styles: {
-              fontStyle: "bold",
-              halign: "right",
-              fillColor: [241, 245, 249],
-            },
+      body.push([
+        {
+          content: `${pdfText(location)} Total`,
+          colSpan: 2,
+          styles: {
+            fontStyle: "bold",
+            halign: "right",
+            fillColor: [203, 213, 225],
+            textColor: [15, 23, 42],
           },
-          {
-            content: money(categoryIncome),
-            styles: {
-              fontStyle: "bold",
-              halign: "right",
-              fillColor: [241, 245, 249],
-            },
+        },
+        {
+          content: money(locationIncome),
+          styles: {
+            fontStyle: "bold",
+            halign: "right",
+            fillColor: [203, 213, 225],
           },
-          {
-            content: money(categoryExpense),
-            styles: {
-              fontStyle: "bold",
-              halign: "right",
-              fillColor: [241, 245, 249],
-            },
+        },
+        {
+          content: money(locationExpense),
+          styles: {
+            fontStyle: "bold",
+            halign: "right",
+            fillColor: [203, 213, 225],
           },
-        ]);
-      }
-    );
+        },
+      ]);
+
+      // SPACE BETWEEN LOCATIONS
+      body.push([
+        {
+          content: "",
+          colSpan: 4,
+          styles: {
+            cellPadding: 1,
+            minCellHeight: 1,
+            lineWidth: 0,
+          },
+        },
+      ]);
+    });
 
     // ======================================
-    // LOCATION TOTAL
+    // DATE TOTAL
     // ======================================
 
-    tableBody.push([
+    body.push([
       {
-        content: `LOCATION TOTAL - ${pdfText(locationName)}`,
-        colSpan: 6,
+        content: `DATE TOTAL - ${pdfText(day.date)}`,
+        colSpan: 2,
         styles: {
           fontStyle: "bold",
           halign: "right",
-          fillColor: [203, 213, 225],
-          textColor: [15, 23, 42],
+          fillColor: [15, 23, 42],
+          textColor: [255, 255, 255],
+          fontSize: 9,
         },
       },
       {
-        content: money(locationIncome),
+        content: money(dateIncome),
         styles: {
           fontStyle: "bold",
           halign: "right",
-          fillColor: [203, 213, 225],
+          fillColor: [15, 23, 42],
+          textColor: [255, 255, 255],
         },
       },
       {
-        content: money(locationExpense),
+        content: money(dateExpense),
         styles: {
           fontStyle: "bold",
           halign: "right",
-          fillColor: [203, 213, 225],
+          fillColor: [15, 23, 42],
+          textColor: [255, 255, 255],
         },
       },
     ]);
 
-    // Space between locations
-    tableBody.push([
+    // SPACE BETWEEN DATES
+    body.push([
       {
         content: "",
-        colSpan: 8,
+        colSpan: 4,
         styles: {
-          cellPadding: 1,
-          minCellHeight: 1,
+          cellPadding: 2,
+          minCellHeight: 2,
           lineWidth: 0,
         },
       },
@@ -576,10 +558,10 @@ export function downloadPdf({
   // GRAND TOTAL
   // ========================================
 
-  tableBody.push([
+  body.push([
     {
       content: "GRAND TOTAL",
-      colSpan: 6,
+      colSpan: 2,
       styles: {
         fontStyle: "bold",
         halign: "right",
@@ -616,17 +598,13 @@ export function downloadPdf({
     startY: 34,
 
     head: [[
-      "Date",
-      "Time",
-      "Type",
-      "Entry Mode",
-      "Payment",
+      "Category",
       "Description",
       "Income",
       "Expense",
     ]],
 
-    body: tableBody,
+    body,
 
     theme: "grid",
 
@@ -645,14 +623,10 @@ export function downloadPdf({
     },
 
     columnStyles: {
-      0: { cellWidth: 22 },
-      1: { cellWidth: 16 },
-      2: { cellWidth: 18 },
-      3: { cellWidth: 20 },
-      4: { cellWidth: 23 },
-      5: { cellWidth: "auto" },
-      6: { cellWidth: 25, halign: "right" },
-      7: { cellWidth: 25, halign: "right" },
+      0: { cellWidth: 48 },
+      1: { cellWidth: "auto" },
+      2: { cellWidth: 35, halign: "right" },
+      3: { cellWidth: 35, halign: "right" },
     },
 
     margin: {
@@ -676,9 +650,6 @@ export function downloadPdf({
     },
   });
 
-  // ========================================
   // SAVE PDF
-  // ========================================
-
   doc.save(`${fileName}.pdf`);
 }
