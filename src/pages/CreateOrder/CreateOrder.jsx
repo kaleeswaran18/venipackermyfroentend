@@ -1016,11 +1016,6 @@ function CreateOrder() {
       return;
     }
 
-    if (!formData.originalRequirement) {
-      showToast("error", "Please enter original requirement.");
-      return;
-    }
-
     if (!formData.deliveryAddress) {
       showToast("error", "Please enter delivery address.");
       return;
@@ -1046,13 +1041,40 @@ function CreateOrder() {
       return;
     }
 
-    if (products.length === 0) {
-      showToast("error", "Please add at least one product.");
+    // Ignore the untouched blank product row. This allows an order
+    // containing only Description Details to be created.
+    const activeProducts = products.filter((product) => {
+      const hasSelectedDetails =
+        Boolean(product.materialId) ||
+        Boolean(product.productId) ||
+        Boolean(String(product.size || "").trim());
+
+      const hasFieldQuantity = Object.values(
+        product.fieldValues || {}
+      ).some((value) => value !== "" && value !== null && value !== undefined);
+
+      return hasSelectedDetails || hasFieldQuantity;
+    });
+
+    const activeDescriptions = descriptionItems.filter((item) =>
+      item.description?.trim() || item.quantity !== "" || item.rate !== ""
+    );
+
+    if (activeProducts.length === 0 && activeDescriptions.length === 0) {
+      showToast(
+        "error",
+        "Please add at least one Product / Item or Description."
+      );
       return;
     }
 
-    const hasDuplicateProduct = products.some((product, index) =>
-      isDuplicateProduct(product, index)
+    const hasDuplicateProduct = activeProducts.some((product, index) =>
+      activeProducts.slice(0, index).some(
+        (other) =>
+          other.materialId === product.materialId &&
+          other.productId === product.productId &&
+          Boolean(product.productId)
+      )
     );
 
     if (hasDuplicateProduct) {
@@ -1072,8 +1094,8 @@ function CreateOrder() {
     //    with quantity > 0
     // -----------------------------------------------------
 
-    for (let i = 0; i < products.length; i++) {
-      const product = products[i];
+    for (let i = 0; i < activeProducts.length; i++) {
+      const product = activeProducts[i];
       const row = `Row ${i + 1}`;
 
       if (!product.materialId || !product.productId) {
@@ -1117,10 +1139,6 @@ function CreateOrder() {
       }
     }
 
-    const activeDescriptions = descriptionItems.filter((item) =>
-      item.description?.trim() || item.quantity !== "" || item.rate !== ""
-    );
-
     for (let i = 0; i < activeDescriptions.length; i++) {
       const item = activeDescriptions[i];
       if (!item.description?.trim()) {
@@ -1158,7 +1176,7 @@ function CreateOrder() {
     // Only fields with quantity > 0 are sent.
     // -----------------------------------------------------
 
-    const orderProducts = products.map((product) => {
+    const orderProducts = activeProducts.map((product) => {
       const material = materials.find(
         (item) => idOf(item) === product.materialId
       );
@@ -2120,7 +2138,7 @@ function CreateOrder() {
 
               <div className="form-field field-span-2">
                 <label>
-                  Original Requirement <span>*</span>
+                  Original Requirement
                 </label>
 
                 <input
