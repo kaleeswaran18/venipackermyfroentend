@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight, RefreshCw, Package, Hammer, Droplets, Pencil,
-  X, CheckCircle, AlertCircle, Save,
+  X, CheckCircle, AlertCircle, Save, Boxes,
 } from "lucide-react";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
@@ -12,6 +12,7 @@ const STOCK_TYPES = [
   { value: "item", label: "Items", icon: Package },
   { value: "nail", label: "Nails", icon: Hammer },
   { value: "consumable", label: "Consumables", icon: Droplets },
+  { value: "finished_material", label: "Finished Materials", icon: Boxes },
 ];
 
 const OFFICE_LOCATION_ID = "6b0d245a4aa84bd10eb2aabd";
@@ -42,7 +43,7 @@ const getDateInputValue = (value) => {
 
 const EMPTY_FORM = {
   fromLocation: OFFICE_LOCATION_ID, toLocation: "", transferDate: getTodayInputDate(),
-  itemType: "", category: "", stockId: "", quantity: "", unit: "", pieces: [], remarks: "",
+  itemType: "", category: "", finishedCategory: "", finishedValues: {}, stockId: "", quantity: "", unit: "", pieces: [], remarks: "",
 };
 
 const getArray = (response) => {
@@ -78,6 +79,7 @@ function StockTransfer() {
   const [locations, setLocations] = useState([]);
   const [categories, setCategories] = useState([]);
   const [openingStock, setOpeningStock] = useState([]);
+  const [finishedMaterialStock, setFinishedMaterialStock] = useState([]);
   const [transfers, setTransfers] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [loading, setLoading] = useState(false);
@@ -108,10 +110,11 @@ function StockTransfer() {
   const loadMasterData = useCallback(async () => {
     try {
       setLoading(true);
-      const [locationRes, categoryRes, stockRes] = await Promise.all([
+      const [locationRes, categoryRes, stockRes, finishedStockRes] = await Promise.all([
         api.get("/locations"),
         api.get("/item-categories"),
         api.get("/opening-stock"),
+        api.get("/finished-material-product-stock"),
       ]);
       const allLocations = getArray(locationRes);
       const activeLocations = allLocations.filter((item) => item.isActive);
@@ -141,6 +144,7 @@ function StockTransfer() {
       }));
       setCategories(getArray(categoryRes).filter((item) => item.isActive));
       setOpeningStock(getArray(stockRes));
+      setFinishedMaterialStock(getArray(finishedStockRes));
     } catch (error) {
       console.error("Load stock transfer data:", error);
       showToast("error", error.response?.data?.message || "Unable to load master data.");
@@ -166,6 +170,40 @@ function StockTransfer() {
     loadMasterData();
     loadTransfers();
   }, [loadMasterData, loadTransfers]);
+
+  const finishedCategories = useMemo(() => {
+    const unique = new Map();
+    finishedMaterialStock.forEach((stock) => {
+      const category = stock.categoryId;
+      const id = getId(category);
+      if (id) unique.set(id, category);
+    });
+    return Array.from(unique.values());
+  }, [finishedMaterialStock]);
+
+  const finishedProducts = useMemo(() => {
+    if (!form.fromLocation || !form.finishedCategory) return [];
+    const byProduct = new Map();
+    finishedMaterialStock
+      .filter((stock) =>
+        getId(stock.locationId) === form.fromLocation &&
+        getId(stock.categoryId) === form.finishedCategory
+      )
+      .forEach((stock) => {
+        const productId = getId(stock.productId);
+        if (productId && !byProduct.has(productId)) byProduct.set(productId, stock);
+      });
+    return Array.from(byProduct.values());
+  }, [finishedMaterialStock, form.fromLocation, form.finishedCategory]);
+
+  const finishedFieldNames = useMemo(() => {
+    const fields = new Set();
+    finishedProducts.forEach((stock) => {
+      const values = stock.values || {};
+      Object.keys(values instanceof Map ? Object.fromEntries(values) : values).forEach((key) => fields.add(key));
+    });
+    return Array.from(fields);
+  }, [finishedProducts]);
 
   const selectedStock = useMemo(
     () => openingStock.find((stock) => stock._id === form.stockId),
@@ -209,8 +247,8 @@ function StockTransfer() {
 
   const handleTypeSelect = (value) => {
     setForm((previous) => ({
-      ...previous, itemType: value, category: "", stockId: "",
-      quantity: "", unit: "", pieces: [],
+      ...previous, itemType: value, category: "", finishedCategory: "",
+      finishedValues: {}, stockId: "", quantity: "", unit: "", pieces: [],
     }));
   };
 
@@ -263,7 +301,71 @@ function StockTransfer() {
       showToast("error", "From and To locations cannot be the same.");
       return;
     }
-    if (!selectedStock || !form.itemType) {
+    if (!form.itemType) {
+      showToast("error", "Please select a stock type.");
+      return;
+    }
+
+    if (form.itemType === "finished_material") {
+      if (!form.finishedCategory) {
+        showToast("error", "Please select a finished material category.");
+        return;
+      }
+
+      const products = finishedProducts.map((stock) => {
+        const productId = getId(stock.productId);
+        const values = form.finishedValues[productId] || {};
+        const transferValues = Object.fromEntries(
+          Object.entries(values)
+            .map(([field, value]) => [field, Number(value)])
+            .filter(([, value]) => Number.isFinite(value) && value > 0)
+        );
+        return { productId, values: transferValues };
+      }).filter((product) => Object.keys(product.values).length > 0);
+
+      if (!products.length) {
+        showToast("error", "Enter transfer quantity for at least one product field.");
+        return;
+      }
+
+      for (const product of products) {
+        const stock = finishedProducts.find((item) => getId(item.productId) === product.productId);
+        const currentValues = stock?.values || {};
+        for (const [field, quantity] of Object.entries(product.values)) {
+          const available = Number(currentValues[field] || 0);
+          if (quantity > available) {
+            showToast("error", `${getName(stock?.productId)} - ${field}: transfer exceeds available stock.`);
+            return;
+          }
+        }
+      }
+
+      const payload = {
+        fromLocation: form.fromLocation,
+        toLocation: form.toLocation,
+        transferDate: form.transferDate,
+        itemType: "finished_material",
+        categoryId: form.finishedCategory,
+        products,
+        remarks: form.remarks.trim(),
+      };
+
+      try {
+        setSaving(true);
+        await api.post("/stock-transfers", payload);
+        showToast("success", "Finished material stock transferred successfully.");
+        resetForm();
+        await Promise.all([loadMasterData(), loadTransfers()]);
+      } catch (error) {
+        console.error("Create finished material transfer:", error);
+        showToast("error", error.response?.data?.message || "Unable to complete finished material transfer.");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (!selectedStock) {
       showToast("error", "Please select an item.");
       return;
     }
@@ -388,6 +490,9 @@ function StockTransfer() {
   };
 
   const getTransferItemName = (transfer) => {
+    if (transfer.itemType === "finished_material") {
+      return getName(transfer.productId);
+    }
     const referenceId = getId(transfer.referenceId);
     const stock = openingStock.find(
       (item) => getId(item.referenceId) === referenceId
@@ -558,6 +663,96 @@ function StockTransfer() {
               <p className="st-hint">Select From Location to view stock types.</p>
             )}
 
+            {form.itemType === "finished_material" && (
+              <>
+                <div className="st-field st-select-field">
+                  <label htmlFor="st-finished-category">Finished Material Category *</label>
+                  <select
+                    id="st-finished-category"
+                    value={form.finishedCategory}
+                    onChange={(event) => setForm((previous) => ({
+                      ...previous,
+                      finishedCategory: event.target.value,
+                      finishedValues: {},
+                    }))}
+                    required
+                  >
+                    <option value="">Select Category</option>
+                    {finishedCategories.map((category) => (
+                      <option key={getId(category)} value={getId(category)}>
+                        {getName(category)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {form.finishedCategory && (
+                  <div className="st-stock-panel">
+                    <div className="st-stock-panel-heading">
+                      <div>
+                        <span className="st-eyebrow">Finished Material Stock</span>
+                        <h3>{getName(finishedCategories.find((item) => getId(item) === form.finishedCategory))}</h3>
+                        <p>Enter quantities for one or more products.</p>
+                      </div>
+                      <span className="st-stock-badge">Multiple Products</span>
+                    </div>
+                    {finishedProducts.length ? (
+                      <div className="st-table-scroll">
+                        <table className="st-piece-table">
+                          <thead>
+                            <tr>
+                              <th>Product</th>
+                              {finishedFieldNames.map((field) => <th key={field}>{field}</th>)}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {finishedProducts.map((stock) => {
+                              const productId = getId(stock.productId);
+                              const currentValues = stock.values || {};
+                              return (
+                                <tr key={stock._id}>
+                                  <td>
+                                    <strong>{getName(stock.productId)}</strong>
+                                    <small style={{ display: "block" }}>
+                                      {Object.entries(currentValues).map(([field, value]) => `${field}: ${value ?? 0}`).join(" | ")}
+                                    </small>
+                                  </td>
+                                  {finishedFieldNames.map((field) => (
+                                    <td key={field}>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max={Number(currentValues[field] || 0)}
+                                        step="any"
+                                        value={form.finishedValues[productId]?.[field] ?? ""}
+                                        placeholder="0"
+                                        onChange={(event) => setForm((previous) => ({
+                                          ...previous,
+                                          finishedValues: {
+                                            ...previous.finishedValues,
+                                            [productId]: {
+                                              ...(previous.finishedValues[productId] || {}),
+                                              [field]: event.target.value,
+                                            },
+                                          },
+                                        }))}
+                                      />
+                                    </td>
+                                  ))}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="st-no-stock">No finished material stock found in this location.</p>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+
             {form.itemType === "item" && (
               <div className="st-field st-select-field">
                 <label htmlFor="st-category">Item Category *</label>
@@ -577,7 +772,7 @@ function StockTransfer() {
               </div>
             )}
 
-            {form.itemType && (
+            {form.itemType && form.itemType !== "finished_material" && (
               <div className="st-field st-select-field">
                 <label htmlFor="st-item">Select Item *</label>
                 <select
@@ -693,7 +888,7 @@ function StockTransfer() {
               <button type="button" className="st-cancel-btn" onClick={resetForm} disabled={saving}>
                 Clear
               </button>
-              <button type="submit" className="st-primary-btn" disabled={saving || loading || !selectedStock}>
+              <button type="submit" className="st-primary-btn" disabled={saving || loading || (form.itemType !== "finished_material" && !selectedStock) || (form.itemType === "finished_material" && !form.finishedCategory)}>
                 <ArrowLeftRight size={17} /> {saving ? "Transferring..." : "Transfer Stock"}
               </button>
             </div>
@@ -725,7 +920,9 @@ function StockTransfer() {
                   <tbody>
                     {transfers.map((transfer) => {
                       const newItem = getTransferIsNewItem(transfer);
-                      const transferred = newItem
+                      const transferred = transfer.itemType === "finished_material"
+                        ? Object.entries(transfer.values || {}).map(([field, value]) => `${field}: ${value}`).join(" | ")
+                        : newItem
                         ? (transfer.pieces || []).map((piece, index) => {
                             const size = getTransferPieceSize(transfer, piece);
                             const sizeLabel = size
@@ -761,9 +958,13 @@ function StockTransfer() {
                           <td>{transferred}</td>
                           <td>{transfer.remarks || "—"}</td>
                           <td>
-                            <button type="button" className="st-edit-btn" onClick={() => openEdit(transfer)}>
-                              <Pencil size={14} /> Edit
-                            </button>
+                            {transfer.itemType === "finished_material" ? (
+                              <span className="st-hint">—</span>
+                            ) : (
+                              <button type="button" className="st-edit-btn" onClick={() => openEdit(transfer)}>
+                                <Pencil size={14} /> Edit
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
