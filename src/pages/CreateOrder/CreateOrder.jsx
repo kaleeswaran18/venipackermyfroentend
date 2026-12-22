@@ -1506,85 +1506,349 @@ function CreateOrder() {
   };
 
   // EXPORT THE CURRENT FILTERED ORDERS TO PDF (browser print / Save as PDF)
-  const handleDownloadFilteredOrdersPdf = () => {
-    if (!filteredOrders.length) {
-      showToast("error", "No orders available to export.");
-      return;
-    }
+ 
+const handleDownloadFilteredOrdersPdf = () => {
+  if (!filteredOrders.length) {
+    showToast("error", "No orders available to export.");
+    return;
+  }
 
-    const escapeHtml = (value) =>
-      String(value ?? "-").replace(/[&<>"']/g, (char) => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-      }[char]));
+  const escapeHtml = (value) =>
+    String(value ?? "-").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }[char]));
 
-    // Group the currently filtered result company-wise for the PDF report.
-    const ordersByCompany = new Map();
-    filteredOrders.forEach((order) => {
-      const companyName = getOrderCompanyName(order) || "Unknown Company";
-      if (!ordersByCompany.has(companyName)) ordersByCompany.set(companyName, []);
-      ordersByCompany.get(companyName).push(order);
+  const money = (value) =>
+    Number(value || 0).toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     });
 
-    const companySections = Array.from(ordersByCompany.entries()).map(([companyName, companyOrders]) => {
-      const rows = companyOrders.map((order, index) => `
-        <tr>
-          <td>${index + 1}</td>
-          <td>${escapeHtml(order.orderNo)}</td>
-          <td>${escapeHtml(order.customerName)}</td>
-          <td>${escapeHtml(order.phone)}</td>
-          <td>${escapeHtml(formatDate(order.startDate))}</td>
-          <td>${escapeHtml(formatDate(order.endDate))}</td>
-          <td>${escapeHtml(getDeliveryStatus(order))}</td>
-          <td>₹ ${formatAmount(order.totalAmount)}</td>
-          <td>₹ ${formatAmount(getAlreadyPaidAmount(order))}</td>
-          <td>₹ ${formatAmount(getPendingAmount(order))}</td>
-        </tr>`).join("");
-      const companyTotal = companyOrders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
-      const companyPaid = companyOrders.reduce((sum, order) => sum + getAlreadyPaidAmount(order), 0);
-      const companyPending = companyOrders.reduce((sum, order) => sum + getPendingAmount(order), 0);
-      return `<section class="company-section">
-        <h3>${escapeHtml(companyName)}</h3>
-        <div class="company-meta">${companyOrders.length} order(s) | Total: ₹ ${formatAmount(companyTotal)} | Paid: ₹ ${formatAmount(companyPaid)} | Pending: ₹ ${formatAmount(companyPending)}</div>
-        <table><thead><tr><th>S.No</th><th>Order No</th><th>Customer</th><th>Phone</th><th>Start Date</th><th>End Date</th><th>Delivery</th><th>Total</th><th>Paid</th><th>Pending</th></tr></thead><tbody>${rows}</tbody></table>
-      </section>`;
-    }).join("");
+  const getProductRows = (order) => {
+    const products = Array.isArray(order.products)
+      ? order.products
+      : [];
 
-    const totalAmount = filteredOrders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
-    const paidAmount = filteredOrders.reduce((sum, order) => sum + getAlreadyPaidAmount(order), 0);
-    const pendingAmount = filteredOrders.reduce((sum, order) => sum + getPendingAmount(order), 0);
-    const popup = window.open("", "_blank");
-
-    if (!popup) {
-      showToast("error", "Please allow pop-ups to export the PDF.");
-      return;
+    if (!products.length) {
+      return `<tr><td colspan="6">No products</td></tr>`;
     }
 
-    popup.document.write(`<!doctype html><html><head><title>Filtered Orders</title>
-      <style>
-        *{box-sizing:border-box;writing-mode:horizontal-tb!important;transform:none!important}
-        html,body{width:100%;min-height:100%;margin:0;padding:0;font-family:Arial,sans-serif;color:#172033;direction:ltr}
-        body{padding:18px;font-size:10px}
-        h2{margin:0 0 6px;font-size:20px;writing-mode:horizontal-tb!important}
-        .meta{color:#555;margin-bottom:14px;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
-        .company-section{width:100%;margin:18px 0;break-inside:avoid;page-break-inside:avoid}
-        .company-section h3{margin:0 0 5px;color:#17365d;font-size:15px;writing-mode:horizontal-tb!important}
-        .company-meta{font-size:9px;color:#555;margin-bottom:7px;line-height:1.4}
-        table{width:100%;max-width:100%;table-layout:fixed;border-collapse:collapse;font-size:8px;writing-mode:horizontal-tb!important}
-        th,td{border:1px solid #d5dbe5;padding:5px 3px;text-align:left;vertical-align:top;white-space:normal;overflow-wrap:anywhere;word-break:normal;writing-mode:horizontal-tb!important}
-        th{background:#eef3fa;font-size:8px}
-        tfoot td{font-weight:bold;background:#f7f9fc}
-        .totals{margin-top:14px;font-size:10px;display:flex;flex-wrap:wrap;gap:8px 18px;line-height:1.5}
-        @page{size:A4 portrait;margin:10mm}
-        @media screen{body{max-width:210mm;margin:0 auto}}
-        @media print{html,body{width:auto;min-height:0;padding:0;margin:0}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.company-section{break-inside:avoid;page-break-inside:avoid}}
-      </style></head><body>
-      <h2>Orders Report</h2>
-      <div class="meta">Status: ${escapeHtml(activeDeliveryStatus)} | Company: ${escapeHtml(companyFilter ? (companyFilterOptions.find(x => x.value === companyFilter)?.label || "Selected") : "All Companies")} | From: ${escapeHtml(fromDateFilter || "-")} | To: ${escapeHtml(toDateFilter || "-")} | Orders: ${filteredOrders.length}</div>
-      ${companySections}
-      <div class="totals"><span>Overall Total: ₹ ${formatAmount(totalAmount)}</span><span>Overall Paid: ₹ ${formatAmount(paidAmount)}</span><span>Overall Pending: ₹ ${formatAmount(pendingAmount)}</span></div>
-      <script>window.onload=()=>{window.print();};<\/script></body></html>`);
-    popup.document.close();
+    return products.map((product, index) => {
+      const fields = Array.isArray(product.fields)
+        ? product.fields
+        : [];
+
+      const fieldDetails = fields.length
+        ? fields.map((field) =>
+            `${escapeHtml(
+              field.fieldName ||
+              field.fieldId?.fieldName ||
+              field.fieldId?.label ||
+              "-"
+            )}: ${escapeHtml(field.requestedQuantity ?? 0)}`
+          ).join("<br>")
+        : "-";
+
+      return `
+        <tr>
+          <td>${index + 1}</td>
+          <td>${escapeHtml(
+            product.finishedMaterialCategoryName ||
+            product.finishedMaterialCategoryId?.name ||
+            "-"
+          )}</td>
+          <td>${escapeHtml(
+            product.productName ||
+            product.productId?.name ||
+            "-"
+          )}</td>
+          <td>${escapeHtml(product.size || "-")}</td>
+          <td>${fieldDetails}</td>
+          <td class="amount">₹ ${money(
+            product.amount ?? product.ratePerPiece ?? 0
+          )}</td>
+        </tr>
+      `;
+    }).join("");
   };
+
+  const getDescriptionRows = (order) => {
+    const descriptions = Array.isArray(order.descriptions)
+      ? order.descriptions
+      : [];
+
+    if (!descriptions.length) {
+      return `<tr><td colspan="5">No additional items</td></tr>`;
+    }
+
+    return descriptions.map((item, index) => {
+      const quantity = Number(item.quantity || 0);
+      const rate = Number(item.rate || 0);
+      const amount = Number(
+        item.amount ?? quantity * rate
+      );
+
+      return `
+        <tr>
+          <td>${index + 1}</td>
+          <td>${escapeHtml(item.description)}</td>
+          <td>${quantity}</td>
+          <td class="amount">₹ ${money(rate)}</td>
+          <td class="amount">₹ ${money(amount)}</td>
+        </tr>
+      `;
+    }).join("");
+  };
+
+  const orderSections = filteredOrders.map((order, index) => {
+    return `
+      <section class="order-section">
+
+        <h2>
+          Order ${escapeHtml(order.orderNo)}
+        </h2>
+
+        <div class="order-info">
+          <div><b>Customer:</b> ${escapeHtml(order.customerName)}</div>
+          <div><b>Phone:</b> ${escapeHtml(order.phone)}</div>
+          <div><b>Company:</b> ${escapeHtml(getOrderCompanyName(order))}</div>
+          <div><b>Location:</b> ${escapeHtml(
+            order.assignedLocation?.name ||
+            order.assignedLocation ||
+            "-"
+          )}</div>
+          <div><b>Start Date:</b> ${escapeHtml(formatDate(order.startDate))}</div>
+          <div><b>End Date:</b> ${escapeHtml(formatDate(order.endDate))}</div>
+          <div><b>Delivery:</b> ${escapeHtml(getDeliveryStatus(order))}</div>
+        </div>
+
+        <h3>Product / Item Details</h3>
+
+        <table>
+          <thead>
+            <tr>
+              <th>S.No</th>
+              <th>Finished Material</th>
+              <th>Product Name</th>
+              <th>Size</th>
+              <th>Fields / Quantity</th>
+              <th>Product Amount</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${getProductRows(order)}
+          </tbody>
+        </table>
+
+        <h3>Additional Items / Description Details</h3>
+
+        <table>
+          <thead>
+            <tr>
+              <th>S.No</th>
+              <th>Description</th>
+              <th>Quantity</th>
+              <th>Rate</th>
+              <th>Amount</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${getDescriptionRows(order)}
+          </tbody>
+        </table>
+
+        <div class="order-total">
+          Total: ₹ ${money(order.totalAmount)}
+          &nbsp; | &nbsp;
+          Paid: ₹ ${money(getAlreadyPaidAmount(order))}
+          &nbsp; | &nbsp;
+          Pending: ₹ ${money(getPendingAmount(order))}
+        </div>
+
+      </section>
+    `;
+  }).join("");
+
+  const totalAmount = filteredOrders.reduce(
+    (sum, order) => sum + Number(order.totalAmount || 0),
+    0
+  );
+
+  const paidAmount = filteredOrders.reduce(
+    (sum, order) => sum + getAlreadyPaidAmount(order),
+    0
+  );
+
+  const pendingAmount = filteredOrders.reduce(
+    (sum, order) => sum + getPendingAmount(order),
+    0
+  );
+
+  const popup = window.open("", "_blank");
+
+  if (!popup) {
+    showToast("error", "Please allow pop-ups to export the PDF.");
+    return;
+  }
+
+  popup.document.write(`
+    <!doctype html>
+    <html>
+    <head>
+      <title>Filtered Orders Report</title>
+
+      <style>
+        * {
+          box-sizing: border-box;
+        }
+
+        body {
+          font-family: Arial, sans-serif;
+          color: #172033;
+          padding: 18px;
+          font-size: 10px;
+        }
+
+        h1 {
+          font-size: 22px;
+          margin-bottom: 8px;
+        }
+
+        h2 {
+          font-size: 16px;
+          color: #17365d;
+          margin: 0 0 12px;
+        }
+
+        h3 {
+          font-size: 12px;
+          margin: 16px 0 7px;
+          color: #2563eb;
+        }
+
+        .meta {
+          margin-bottom: 15px;
+          color: #555;
+          line-height: 1.6;
+        }
+
+        .order-section {
+          margin-bottom: 25px;
+          padding-bottom: 18px;
+          border-bottom: 2px solid #cbd5e1;
+          break-inside: auto;
+          page-break-inside: auto;
+        }
+
+        .order-info {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 7px;
+          margin-bottom: 12px;
+          line-height: 1.5;
+        }
+
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          table-layout: fixed;
+          margin-bottom: 12px;
+          font-size: 9px;
+        }
+
+        th, td {
+          border: 1px solid #cbd5e1;
+          padding: 7px 5px;
+          text-align: left;
+          vertical-align: top;
+          overflow-wrap: anywhere;
+        }
+
+        th {
+          background: #eef3fa;
+          font-weight: bold;
+        }
+
+        .amount {
+          text-align: right;
+        }
+
+        .order-total {
+          margin-top: 12px;
+          padding: 10px;
+          background: #f1f5f9;
+          font-weight: bold;
+          text-align: right;
+          line-height: 1.6;
+        }
+
+        .overall-total {
+          margin-top: 20px;
+          padding: 14px;
+          background: #eaf1ff;
+          font-size: 12px;
+          font-weight: bold;
+          line-height: 1.8;
+        }
+
+        @page {
+          size: A4 portrait;
+          margin: 10mm;
+        }
+
+        @media print {
+          body {
+            padding: 0;
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
+          }
+        }
+      </style>
+    </head>
+
+    <body>
+
+      <h1>Orders Report</h1>
+
+      <div class="meta">
+        Status: ${escapeHtml(activeDeliveryStatus)}<br>
+        Company: ${escapeHtml(
+          companyFilter
+            ? companyFilterOptions.find(
+                x => x.value === companyFilter
+              )?.label || "Selected"
+            : "All Companies"
+        )}<br>
+        From Date: ${escapeHtml(fromDateFilter || "-")}<br>
+        To Date: ${escapeHtml(toDateFilter || "-")}<br>
+        Total Orders: ${filteredOrders.length}
+      </div>
+
+      ${orderSections}
+
+      <div class="overall-total">
+        Overall Total: ₹ ${money(totalAmount)}<br>
+        Overall Paid: ₹ ${money(paidAmount)}<br>
+        Overall Pending: ₹ ${money(pendingAmount)}
+      </div>
+
+      <script>
+        window.onload = () => window.print();
+      <\/script>
+
+    </body>
+    </html>
+  `);
+
+  popup.document.close();
+};
+
 
   // EXPORT THE CURRENT FILTERED ORDERS TO EXCEL
   const handleDownloadFilteredOrdersExcel = () => {
