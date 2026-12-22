@@ -405,9 +405,13 @@ function EmployeeSalary() {
             Number(salaryEmployee.finalPayable) || 0,
 
           paymentStatus:
-            selectedWeeklySalary.paid
+            salaryEmployee.paymentStatus === "Paid"
               ? "Paid"
               : "Pending",
+
+          paidAmount: Number(salaryEmployee.paidAmount) || 0,
+          paymentDate: salaryEmployee.paymentDate || null,
+          paymentRemark: salaryEmployee.paymentRemark || "",
 
           attendance: {},
         };
@@ -699,18 +703,26 @@ function EmployeeSalary() {
   const openPaymentModal = (employee) => {
     setPaymentEmployee(employee);
 
+    const isAlreadyPaid = employee.paymentStatus === "Paid";
+
     setPaymentAmount(
-      employee.finalPayable.toString()
+      isAlreadyPaid
+        ? String(employee.paidAmount ?? 0)
+        : String(employee.finalPayable)
     );
 
     setPaymentDate(
-      getDateKey(new Date())
+      isAlreadyPaid && employee.paymentDate
+        ? getDateKey(employee.paymentDate)
+        : getDateKey(new Date())
     );
 
     setPaymentRemark(
-      `Paid for week ${formatDate(
-        weekStart
-      )} - ${formatDate(weekEnd)}`
+      isAlreadyPaid
+        ? employee.paymentRemark || ""
+        : `Paid for week ${formatDate(
+            weekStart
+          )} - ${formatDate(weekEnd)}`
     );
   };
 
@@ -741,10 +753,15 @@ function EmployeeSalary() {
       paymentAmount
     );
 
-    if (!amount || amount <= 0) {
+    if (!Number.isFinite(amount) || amount < 0) {
       alert(
-        "Please enter a valid payment amount."
+        "Please enter a valid payment amount (0 or greater)."
       );
+      return;
+    }
+
+    if (!paymentDate) {
+      alert("Please select payment date.");
       return;
     }
 
@@ -752,9 +769,13 @@ function EmployeeSalary() {
       setLoading(true);
 
       await api.patch(
-        `/weekly-salary/${selectedWeeklySalary._id}`,
+        `/weekly-salary/${selectedWeeklySalary._id}/employee-payment`,
         {
-          paid: true,
+          employeeId: paymentEmployee.employeeObjectId,
+          paidAmount: amount,
+          paymentStatus: "Paid",
+          paymentDate,
+          paymentRemark,
         }
       );
 
@@ -1872,21 +1893,19 @@ function EmployeeSalary() {
                                 View
                               </button>
 
-                              {employee.paymentStatus ===
-                                "Pending" &&
-                                isCurrentWeek && (
-                                  <button
-                                    type="button"
-                                    className="salary-pay-btn"
-                                    onClick={() =>
-                                      openPaymentModal(
-                                        employee
-                                      )
-                                    }
-                                  >
-                                    Pay
-                                  </button>
-                                )}
+                              {isCurrentWeek && (
+                                <button
+                                  type="button"
+                                  className="salary-pay-btn"
+                                  onClick={() =>
+                                    openPaymentModal(employee)
+                                  }
+                                >
+                                  {employee.paymentStatus === "Paid"
+                                    ? "Edit"
+                                    : "Pay"}
+                                </button>
+                              )}
 
                             </div>
 
@@ -2366,24 +2385,21 @@ function EmployeeSalary() {
                 Close
               </button>
 
-              {selectedEmployee.paymentStatus ===
-                "Pending" &&
-                isCurrentWeek && (
-                  <button
-                    type="button"
-                    className="salary-footer-pay-btn"
-                    onClick={() => {
-                      openPaymentModal(
-                        selectedEmployee
-                      );
-
-                      setSelectedEmployee(null);
-                    }}
-                  >
-                    <Check size={17} />
-                    Mark as Paid
-                  </button>
-                )}
+              {isCurrentWeek && (
+                <button
+                  type="button"
+                  className="salary-footer-pay-btn"
+                  onClick={() => {
+                    openPaymentModal(selectedEmployee);
+                    setSelectedEmployee(null);
+                  }}
+                >
+                  <Check size={17} />
+                  {selectedEmployee.paymentStatus === "Paid"
+                    ? "Edit Payment"
+                    : "Mark as Paid"}
+                </button>
+              )}
 
             </div>
 
@@ -2414,11 +2430,15 @@ function EmployeeSalary() {
               <div>
 
                 <h2>
-                  Mark as Paid
+                  {paymentEmployee.paymentStatus === "Paid"
+                    ? "Edit Payment"
+                    : "Mark as Paid"}
                 </h2>
 
                 <p>
-                  Complete employee salary payment
+                  {paymentEmployee.paymentStatus === "Paid"
+                    ? "Update employee salary payment details"
+                    : "Complete employee salary payment"}
                 </p>
 
               </div>
@@ -2567,8 +2587,10 @@ function EmployeeSalary() {
                 <Check size={17} />
 
                 {loading
-                  ? "Updating..."
-                  : "Mark as Paid"}
+                  ? "Saving..."
+                  : paymentEmployee.paymentStatus === "Paid"
+                    ? "Update Payment"
+                    : "Confirm Payment"}
 
               </button>
 
