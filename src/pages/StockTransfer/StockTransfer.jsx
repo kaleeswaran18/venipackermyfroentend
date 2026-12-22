@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight, RefreshCw, Package, Hammer, Droplets, Pencil,
-  X, CheckCircle, AlertCircle, Save, Boxes,
+  X, CheckCircle, AlertCircle, Save, Boxes, Download, FileSpreadsheet,
 } from "lucide-react";
 import Sidebar from "../../components/layout/Sidebar";
 import Header from "../../components/layout/Header";
 import api from "../../api/axios";
+import { downloadTransferPdf, downloadTransferExcel } from "./stockTransferExport";
 import "./StockTransfer.css";
 
 const STOCK_TYPES = [
@@ -29,7 +30,7 @@ const getDateInputValue = (value) => {
   if (!value) return getTodayInputDate();
 
   // Preserve the calendar date from ISO strings without timezone shifting.
-  const datePart = String(value).match(/^\\d{4}-\\d{2}-\\d{2}/);
+  const datePart = String(value).match(/^\d{4}-\d{2}-\d{2}/);
   if (datePart) return datePart[0];
 
   const date = new Date(value);
@@ -543,6 +544,13 @@ function StockTransfer() {
     );
   };
 
+  // Helpers shared with the PDF / Excel export
+  const exportHelpers = {
+    getItemName: getTransferItemName,
+    getPieceSize: getTransferPieceSize,
+    isNewItem: getTransferIsNewItem,
+  };
+
   return (
     <div className="stock-transfer-layout">
       {toast.show && (
@@ -900,9 +908,27 @@ function StockTransfer() {
                 <h2>Transfer History</h2>
                 <p>Recent transfers between locations.</p>
               </div>
-              <button type="button" className="st-secondary-btn" onClick={loadTransfers} disabled={historyLoading}>
-                <RefreshCw size={15} /> Refresh
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="st-secondary-btn"
+                  onClick={() => downloadTransferPdf(transfers, exportHelpers)}
+                  disabled={historyLoading || loading || !transfers.length}
+                >
+                  <Download size={15} /> PDF
+                </button>
+                <button
+                  type="button"
+                  className="st-secondary-btn"
+                  onClick={() => downloadTransferExcel(transfers, exportHelpers)}
+                  disabled={historyLoading || loading || !transfers.length}
+                >
+                  <FileSpreadsheet size={15} /> Excel
+                </button>
+                <button type="button" className="st-secondary-btn" onClick={loadTransfers} disabled={historyLoading}>
+                  <RefreshCw size={15} /> Refresh
+                </button>
+              </div>
             </div>
             {historyLoading ? (
               <div className="st-empty-state">Loading transfer history...</div>
