@@ -1893,19 +1893,17 @@ function EmployeeSalary() {
                                 View
                               </button>
 
-                              {isCurrentWeek && (
-                                <button
-                                  type="button"
-                                  className="salary-pay-btn"
-                                  onClick={() =>
-                                    openPaymentModal(employee)
-                                  }
-                                >
-                                  {employee.paymentStatus === "Paid"
-                                    ? "Edit"
-                                    : "Pay"}
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                className="salary-pay-btn"
+                                onClick={() =>
+                                  openPaymentModal(employee)
+                                }
+                              >
+                                {employee.paymentStatus === "Paid"
+                                  ? "Edit"
+                                  : "Pay"}
+                              </button>
 
                             </div>
 
@@ -2385,21 +2383,19 @@ function EmployeeSalary() {
                 Close
               </button>
 
-              {isCurrentWeek && (
-                <button
-                  type="button"
-                  className="salary-footer-pay-btn"
-                  onClick={() => {
-                    openPaymentModal(selectedEmployee);
-                    setSelectedEmployee(null);
-                  }}
-                >
-                  <Check size={17} />
-                  {selectedEmployee.paymentStatus === "Paid"
-                    ? "Edit Payment"
-                    : "Mark as Paid"}
-                </button>
-              )}
+              <button
+                type="button"
+                className="salary-footer-pay-btn"
+                onClick={() => {
+                  openPaymentModal(selectedEmployee);
+                  setSelectedEmployee(null);
+                }}
+              >
+                <Check size={17} />
+                {selectedEmployee.paymentStatus === "Paid"
+                  ? "Edit Payment"
+                  : "Mark as Paid"}
+              </button>
 
             </div>
 
