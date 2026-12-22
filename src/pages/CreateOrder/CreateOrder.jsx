@@ -1507,6 +1507,7 @@ function CreateOrder() {
 
   // EXPORT THE CURRENT FILTERED ORDERS TO PDF (browser print / Save as PDF)
  
+
 const handleDownloadFilteredOrdersPdf = () => {
   if (!filteredOrders.length) {
     showToast("error", "No orders available to export.");
@@ -1528,62 +1529,92 @@ const handleDownloadFilteredOrdersPdf = () => {
       maximumFractionDigits: 2,
     });
 
-  const getProductRows = (order) => {
+  // PRODUCT DETAILS
+  const getProductDetails = (order) => {
     const products = Array.isArray(order.products)
       ? order.products
       : [];
 
     if (!products.length) {
-      return `<tr><td colspan="6">No products</td></tr>`;
+      return {
+        materials: "-",
+        names: "-",
+        sizes: "-",
+        fields: "-",
+        amounts: "-",
+      };
     }
 
-    return products.map((product, index) => {
-      const fields = Array.isArray(product.fields)
+    const materials = [];
+    const names = [];
+    const sizes = [];
+    const fields = [];
+    const amounts = [];
+
+    products.forEach((product, index) => {
+      materials.push(
+        `${index + 1}. ${escapeHtml(
+          product.finishedMaterialCategoryName ||
+          product.finishedMaterialCategoryId?.name ||
+          "-"
+        )}`
+      );
+
+      names.push(
+        `${index + 1}. ${escapeHtml(
+          product.productName ||
+          product.productId?.name ||
+          "-"
+        )}`
+      );
+
+      sizes.push(
+        `${index + 1}. ${escapeHtml(product.size || "-")}`
+      );
+
+      const productFields = Array.isArray(product.fields)
         ? product.fields
         : [];
 
-      const fieldDetails = fields.length
-        ? fields.map((field) =>
-            `${escapeHtml(
+      const fieldText = productFields.length
+        ? productFields.map((field) => {
+            const fieldName =
               field.fieldName ||
               field.fieldId?.fieldName ||
               field.fieldId?.label ||
-              "-"
-            )}: ${escapeHtml(field.requestedQuantity ?? 0)}`
-          ).join("<br>")
+              "-";
+
+            return `${escapeHtml(fieldName)}: ${escapeHtml(
+              field.requestedQuantity ?? 0
+            )}`;
+          }).join("<br>")
         : "-";
 
-      return `
-        <tr>
-          <td>${index + 1}</td>
-          <td>${escapeHtml(
-            product.finishedMaterialCategoryName ||
-            product.finishedMaterialCategoryId?.name ||
-            "-"
-          )}</td>
-          <td>${escapeHtml(
-            product.productName ||
-            product.productId?.name ||
-            "-"
-          )}</td>
-          <td>${escapeHtml(product.size || "-")}</td>
-          <td>${fieldDetails}</td>
-          <td class="amount">₹ ${money(
-            product.amount ?? product.ratePerPiece ?? 0
-          )}</td>
-        </tr>
-      `;
-    }).join("");
+      fields.push(`${index + 1}. ${fieldText}`);
+
+      amounts.push(
+        `${index + 1}. ₹ ${money(
+          product.amount ?? product.ratePerPiece ?? 0
+        )}`
+      );
+    });
+
+    return {
+      materials: materials.join("<br>"),
+      names: names.join("<br>"),
+      sizes: sizes.join("<br>"),
+      fields: fields.join("<br>"),
+      amounts: amounts.join("<br>"),
+    };
   };
 
-  const getDescriptionRows = (order) => {
+  // ADDITIONAL DESCRIPTION DETAILS
+  const getDescriptionDetails = (order) => {
     const descriptions = Array.isArray(order.descriptions)
       ? order.descriptions
       : [];
 
-    if (!descriptions.length) {
-      return `<tr><td colspan="5">No additional items</td></tr>`;
-    }
+    if (!descriptions.length) return "-";
 
     return descriptions.map((item, index) => {
       const quantity = Number(item.quantity || 0);
@@ -1593,107 +1624,167 @@ const handleDownloadFilteredOrdersPdf = () => {
       );
 
       return `
+        ${index + 1}. ${escapeHtml(item.description)}
+        <br>
+        Qty: ${quantity}
+        | Rate: ₹ ${money(rate)}
+        | Amount: ₹ ${money(amount)}
+      `;
+    }).join("<br><br>");
+  };
+
+  // GROUP ORDERS COMPANY-WISE
+  const ordersByCompany = new Map();
+
+  filteredOrders.forEach((order) => {
+    const companyName =
+      getOrderCompanyName(order) || "Unknown Company";
+
+    if (!ordersByCompany.has(companyName)) {
+      ordersByCompany.set(companyName, []);
+    }
+
+    ordersByCompany.get(companyName).push(order);
+  });
+
+  // COMPANY SECTIONS
+  const companySections = Array.from(
+    ordersByCompany.entries()
+  ).map(([companyName, companyOrders]) => {
+
+    const rows = companyOrders.map((order, index) => {
+      const productDetails = getProductDetails(order);
+
+      return `
         <tr>
           <td>${index + 1}</td>
-          <td>${escapeHtml(item.description)}</td>
-          <td>${quantity}</td>
-          <td class="amount">₹ ${money(rate)}</td>
-          <td class="amount">₹ ${money(amount)}</td>
+
+          <td>${escapeHtml(order.orderNo)}</td>
+
+          <td>${escapeHtml(order.customerName)}</td>
+
+          <td>${escapeHtml(order.phone)}</td>
+
+          <td>${escapeHtml(formatDate(order.startDate))}</td>
+
+          <td>${escapeHtml(formatDate(order.endDate))}</td>
+
+          <td>${escapeHtml(getDeliveryStatus(order))}</td>
+
+          <td>${productDetails.materials}</td>
+
+          <td>${productDetails.names}</td>
+
+          <td>${productDetails.sizes}</td>
+
+          <td>${productDetails.fields}</td>
+
+          <td>${productDetails.amounts}</td>
+
+          <td>${getDescriptionDetails(order)}</td>
+
+          <td class="amount">
+            ₹ ${money(order.totalAmount)}
+          </td>
+
+          <td class="amount">
+            ₹ ${money(getAlreadyPaidAmount(order))}
+          </td>
+
+          <td class="amount">
+            ₹ ${money(getPendingAmount(order))}
+          </td>
         </tr>
       `;
     }).join("");
-  };
 
-  const orderSections = filteredOrders.map((order, index) => {
+    const companyTotal = companyOrders.reduce(
+      (sum, order) =>
+        sum + Number(order.totalAmount || 0),
+      0
+    );
+
+    const companyPaid = companyOrders.reduce(
+      (sum, order) =>
+        sum + getAlreadyPaidAmount(order),
+      0
+    );
+
+    const companyPending = companyOrders.reduce(
+      (sum, order) =>
+        sum + getPendingAmount(order),
+      0
+    );
+
     return `
-      <section class="order-section">
+      <section class="company-section">
 
-        <h2>
-          Order ${escapeHtml(order.orderNo)}
-        </h2>
+        <h3>${escapeHtml(companyName)}</h3>
 
-        <div class="order-info">
-          <div><b>Customer:</b> ${escapeHtml(order.customerName)}</div>
-          <div><b>Phone:</b> ${escapeHtml(order.phone)}</div>
-          <div><b>Company:</b> ${escapeHtml(getOrderCompanyName(order))}</div>
-          <div><b>Location:</b> ${escapeHtml(
-            order.assignedLocation?.name ||
-            order.assignedLocation ||
-            "-"
-          )}</div>
-          <div><b>Start Date:</b> ${escapeHtml(formatDate(order.startDate))}</div>
-          <div><b>End Date:</b> ${escapeHtml(formatDate(order.endDate))}</div>
-          <div><b>Delivery:</b> ${escapeHtml(getDeliveryStatus(order))}</div>
+        <div class="company-meta">
+          ${companyOrders.length} order(s)
+          | Total: ₹ ${money(companyTotal)}
+          | Paid: ₹ ${money(companyPaid)}
+          | Pending: ₹ ${money(companyPending)}
         </div>
-
-        <h3>Product / Item Details</h3>
 
         <table>
           <thead>
             <tr>
               <th>S.No</th>
+              <th>Order No</th>
+              <th>Customer</th>
+              <th>Phone</th>
+              <th>Start Date</th>
+              <th>End Date</th>
+              <th>Delivery</th>
               <th>Finished Material</th>
               <th>Product Name</th>
               <th>Size</th>
               <th>Fields / Quantity</th>
               <th>Product Amount</th>
+              <th>Additional Items</th>
+              <th>Total</th>
+              <th>Paid</th>
+              <th>Pending</th>
             </tr>
           </thead>
 
           <tbody>
-            ${getProductRows(order)}
+            ${rows}
           </tbody>
         </table>
-
-        <h3>Additional Items / Description Details</h3>
-
-        <table>
-          <thead>
-            <tr>
-              <th>S.No</th>
-              <th>Description</th>
-              <th>Quantity</th>
-              <th>Rate</th>
-              <th>Amount</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            ${getDescriptionRows(order)}
-          </tbody>
-        </table>
-
-        <div class="order-total">
-          Total: ₹ ${money(order.totalAmount)}
-          &nbsp; | &nbsp;
-          Paid: ₹ ${money(getAlreadyPaidAmount(order))}
-          &nbsp; | &nbsp;
-          Pending: ₹ ${money(getPendingAmount(order))}
-        </div>
 
       </section>
     `;
   }).join("");
 
+  // OVERALL TOTALS
   const totalAmount = filteredOrders.reduce(
-    (sum, order) => sum + Number(order.totalAmount || 0),
+    (sum, order) =>
+      sum + Number(order.totalAmount || 0),
     0
   );
 
   const paidAmount = filteredOrders.reduce(
-    (sum, order) => sum + getAlreadyPaidAmount(order),
+    (sum, order) =>
+      sum + getAlreadyPaidAmount(order),
     0
   );
 
   const pendingAmount = filteredOrders.reduce(
-    (sum, order) => sum + getPendingAmount(order),
+    (sum, order) =>
+      sum + getPendingAmount(order),
     0
   );
 
   const popup = window.open("", "_blank");
 
   if (!popup) {
-    showToast("error", "Please allow pop-ups to export the PDF.");
+    showToast(
+      "error",
+      "Please allow pop-ups to export the PDF."
+    );
     return;
   }
 
@@ -1701,56 +1792,53 @@ const handleDownloadFilteredOrdersPdf = () => {
     <!doctype html>
     <html>
     <head>
-      <title>Filtered Orders Report</title>
+      <title>Filtered Orders</title>
 
       <style>
         * {
           box-sizing: border-box;
         }
 
-        body {
+        html, body {
+          margin: 0;
+          padding: 0;
           font-family: Arial, sans-serif;
           color: #172033;
-          padding: 18px;
-          font-size: 10px;
+          direction: ltr;
         }
 
-        h1 {
-          font-size: 22px;
-          margin-bottom: 8px;
+        body {
+          padding: 18px;
+          font-size: 9px;
         }
 
         h2 {
-          font-size: 16px;
-          color: #17365d;
-          margin: 0 0 12px;
+          margin: 0 0 6px;
+          font-size: 20px;
         }
 
         h3 {
-          font-size: 12px;
-          margin: 16px 0 7px;
-          color: #2563eb;
+          margin: 18px 0 5px;
+          color: #17365d;
+          font-size: 15px;
         }
 
         .meta {
-          margin-bottom: 15px;
           color: #555;
+          margin-bottom: 14px;
+          font-size: 10px;
           line-height: 1.6;
         }
 
-        .order-section {
-          margin-bottom: 25px;
-          padding-bottom: 18px;
-          border-bottom: 2px solid #cbd5e1;
-          break-inside: auto;
-          page-break-inside: auto;
+        .company-section {
+          width: 100%;
+          margin: 18px 0;
         }
 
-        .order-info {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 7px;
-          margin-bottom: 12px;
+        .company-meta {
+          font-size: 9px;
+          color: #555;
+          margin-bottom: 7px;
           line-height: 1.5;
         }
 
@@ -1758,48 +1846,49 @@ const handleDownloadFilteredOrdersPdf = () => {
           width: 100%;
           border-collapse: collapse;
           table-layout: fixed;
-          margin-bottom: 12px;
-          font-size: 9px;
+          font-size: 7px;
         }
 
         th, td {
-          border: 1px solid #cbd5e1;
-          padding: 7px 5px;
+          border: 1px solid #d5dbe5;
+          padding: 5px 3px;
           text-align: left;
           vertical-align: top;
           overflow-wrap: anywhere;
+          word-break: normal;
+          line-height: 1.5;
         }
 
         th {
           background: #eef3fa;
+          font-size: 7px;
           font-weight: bold;
         }
 
         .amount {
           text-align: right;
-        }
-
-        .order-total {
-          margin-top: 12px;
-          padding: 10px;
-          background: #f1f5f9;
-          font-weight: bold;
-          text-align: right;
-          line-height: 1.6;
+          white-space: nowrap;
         }
 
         .overall-total {
-          margin-top: 20px;
-          padding: 14px;
-          background: #eaf1ff;
-          font-size: 12px;
+          margin-top: 18px;
+          padding: 12px;
+          background: #eef3fa;
+          font-size: 10px;
           font-weight: bold;
           line-height: 1.8;
         }
 
         @page {
-          size: A4 portrait;
+          size: A3 landscape;
           margin: 10mm;
+        }
+
+        @media screen {
+          body {
+            max-width: 420mm;
+            margin: 0 auto;
+          }
         }
 
         @media print {
@@ -1808,33 +1897,45 @@ const handleDownloadFilteredOrdersPdf = () => {
             print-color-adjust: exact;
             -webkit-print-color-adjust: exact;
           }
+
+          .company-section {
+            break-inside: auto;
+            page-break-inside: auto;
+          }
+
+          thead {
+            display: table-header-group;
+          }
         }
       </style>
     </head>
 
     <body>
 
-      <h1>Orders Report</h1>
+      <h2>Orders Report</h2>
 
       <div class="meta">
-        Status: ${escapeHtml(activeDeliveryStatus)}<br>
-        Company: ${escapeHtml(
+        Status: ${escapeHtml(activeDeliveryStatus)}
+        | Company: ${escapeHtml(
           companyFilter
             ? companyFilterOptions.find(
-                x => x.value === companyFilter
+                (x) => x.value === companyFilter
               )?.label || "Selected"
             : "All Companies"
-        )}<br>
-        From Date: ${escapeHtml(fromDateFilter || "-")}<br>
-        To Date: ${escapeHtml(toDateFilter || "-")}<br>
-        Total Orders: ${filteredOrders.length}
+        )}
+        <br>
+        From: ${escapeHtml(fromDateFilter || "-")}
+        | To: ${escapeHtml(toDateFilter || "-")}
+        | Orders: ${filteredOrders.length}
       </div>
 
-      ${orderSections}
+      ${companySections}
 
       <div class="overall-total">
-        Overall Total: ₹ ${money(totalAmount)}<br>
-        Overall Paid: ₹ ${money(paidAmount)}<br>
+        Overall Total: ₹ ${money(totalAmount)}
+        <br>
+        Overall Paid: ₹ ${money(paidAmount)}
+        <br>
         Overall Pending: ₹ ${money(pendingAmount)}
       </div>
 
@@ -1848,6 +1949,7 @@ const handleDownloadFilteredOrdersPdf = () => {
 
   popup.document.close();
 };
+
 
 
   // EXPORT THE CURRENT FILTERED ORDERS TO EXCEL
