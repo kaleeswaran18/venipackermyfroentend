@@ -1,17 +1,6 @@
+
 // =========================================================
-// ORDER PDF  (jspdf + jspdf-autotable)
-//   npm install jspdf jspdf-autotable
-//
-// Sections (same order as the Create Order screen):
-//   1. Customer & Enquiry Information
-//   2. Order Schedule
-//   3. Product / Item Details  (+ Sub Total / Tax / Total)
-//   4. Additional Information  (Remarks)
-//   5. Payment Details  (Total + Tax on top, Payment History,
-//                        then Already Paid / Pending / Status)
-//
-// NOTE: jsPDF's built-in fonts cannot draw the "₹" symbol,
-// so amounts are written as "Rs." in the PDF.
+// ORDER PDF (jspdf + jspdf-autotable)
 // =========================================================
 
 import jsPDF from "jspdf";
@@ -31,7 +20,7 @@ const COLORS = {
   greenSoft: [240, 253, 244],
 };
 
-// ---------- helpers ----------
+// ---------- HELPERS ----------
 
 const round2 = (value) => Math.round(value * 100) / 100;
 
@@ -45,7 +34,9 @@ const rs = (value) => `Rs. ${money(value)}`;
 
 const fmtDate = (date) => {
   if (!date) return "-";
+
   const value = new Date(date);
+
   return Number.isNaN(value.getTime())
     ? "-"
     : value.toLocaleDateString("en-GB");
@@ -65,16 +56,22 @@ const locationOf = (order) =>
   order.assignedLocation?.name || order.assignedLocation || "-";
 
 const getPaid = (order) => {
-  if (Array.isArray(order.paymentHistory) && order.paymentHistory.length > 0) {
+  if (
+    Array.isArray(order.paymentHistory) &&
+    order.paymentHistory.length > 0
+  ) {
     return round2(
       order.paymentHistory.reduce(
-        (sum, payment) => sum + Number(payment.paymentAmount || 0),
+        (sum, payment) =>
+          sum + Number(payment.paymentAmount || 0),
         0
       )
     );
   }
 
-  return Number(order.alreadyPaidAmount ?? order.advanceAmount ?? 0);
+  return Number(
+    order.alreadyPaidAmount ?? order.advanceAmount ?? 0
+  );
 };
 
 const getStatus = (order, paid) => {
@@ -86,11 +83,14 @@ const getStatus = (order, paid) => {
   return "Partially Received";
 };
 
-// ---------- drawing helpers ----------
+// ---------- DRAWING HELPERS ----------
 
 const baseTable = {
   theme: "grid",
-  margin: { left: MARGIN, right: MARGIN },
+  margin: {
+    left: MARGIN,
+    right: MARGIN,
+  },
   styles: {
     fontSize: 9,
     cellPadding: 2.6,
@@ -109,7 +109,6 @@ const baseTable = {
 const sectionTitle = (doc, title, color, y) => {
   const pageHeight = doc.internal.pageSize.getHeight();
 
-  // keep the title together with at least the first table rows
   if (y + 30 > pageHeight - MARGIN) {
     doc.addPage();
     y = MARGIN;
@@ -121,87 +120,182 @@ const sectionTitle = (doc, title, color, y) => {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
   doc.setTextColor(...COLORS.text);
+
   doc.text(title, MARGIN + 6, y + 5.5);
 
   return y + 10;
 };
 
-const nextY = (doc, gap = 8) => doc.lastAutoTable.finalY + gap;
+const nextY = (doc, gap = 8) =>
+  doc.lastAutoTable.finalY + gap;
 
-// label / value grid (4 columns: label, value, label, value)
+// Label / Value information table
+
 const infoTable = (doc, rows, startY) => {
   autoTable(doc, {
     ...baseTable,
     startY,
     body: rows,
     columnStyles: {
-      0: { cellWidth: 34, fontStyle: "bold", fillColor: COLORS.soft, textColor: COLORS.muted },
+      0: {
+        cellWidth: 34,
+        fontStyle: "bold",
+        fillColor: COLORS.soft,
+        textColor: COLORS.muted,
+      },
       1: { cellWidth: "auto" },
-      2: { cellWidth: 34, fontStyle: "bold", fillColor: COLORS.soft, textColor: COLORS.muted },
+      2: {
+        cellWidth: 34,
+        fontStyle: "bold",
+        fillColor: COLORS.soft,
+        textColor: COLORS.muted,
+      },
       3: { cellWidth: "auto" },
     },
   });
 };
 
-// ---------- main ----------
+// =========================================================
+// MAIN PDF FUNCTION
+// =========================================================
 
 export const downloadOrderPdf = (order) => {
   if (!order) return;
 
-  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const doc = new jsPDF({
+    unit: "mm",
+    format: "a4",
+  });
+
   const pageWidth = doc.internal.pageSize.getWidth();
 
   const paid = getPaid(order);
+
   const total = Number(order.totalAmount || 0);
-  const pending = Math.max(round2(total - paid), 0);
+
+  const pending = Math.max(
+    round2(total - paid),
+    0
+  );
+
   const status = getStatus(order, paid);
-  const taxPercentage = Number(order.taxPercentage || 0);
+
+  const taxPercentage = Number(
+    order.taxPercentage || 0
+  );
 
   // ---------- TITLE ----------
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
   doc.setTextColor(...COLORS.text);
-  doc.text(`Order ${order.orderNo || ""}`.trim(), MARGIN, 18);
+
+  doc.text(
+    `Order ${order.orderNo || ""}`.trim(),
+    MARGIN,
+    18
+  );
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(...COLORS.muted);
-  doc.text(`Source: ${text(order.source)}`, MARGIN, 24);
+
+  doc.text(
+    `Source: ${text(order.source)}`,
+    MARGIN,
+    24
+  );
 
   if (order.enquiryNo) {
     doc.setFont("helvetica", "bold");
     doc.setTextColor(...COLORS.blue);
-    doc.text(`Enquiry No : ${order.enquiryNo}`, pageWidth - MARGIN, 18, {
-      align: "right",
-    });
+
+    doc.text(
+      `Enquiry No : ${order.enquiryNo}`,
+      pageWidth - MARGIN,
+      18,
+      { align: "right" }
+    );
   }
 
   let y = 32;
 
-  // ---------- 1. CUSTOMER & ENQUIRY INFORMATION ----------
+  // =======================================================
+  // 1. CUSTOMER & ENQUIRY INFORMATION
+  // =======================================================
 
-  y = sectionTitle(doc, "Customer & Enquiry Information", COLORS.blue, y);
+  y = sectionTitle(
+    doc,
+    "Customer & Enquiry Information",
+    COLORS.blue,
+    y
+  );
 
   infoTable(
     doc,
     [
-      ["Customer Name *", text(order.customerName), "Company Name", companyOf(order)],
-      ["Phone Number", text(order.phone), "Platform", text(order.platform)],
-      ["Customer Location", text(order.customerLocation), "Enquiry No", text(order.enquiryNo)],
-      ["Original Requirement *", { content: text(order.originalRequirement), colSpan: 3 }],
-      ["Additional Details", { content: text(order.additionalDetails), colSpan: 3 }],
-      ["Delivery Address *", { content: text(order.deliveryAddress), colSpan: 3 }],
-      ["Assigned Location *", { content: text(locationOf(order)), colSpan: 3 }],
+      [
+        "Customer Name *",
+        text(order.customerName),
+        "Company Name",
+        companyOf(order),
+      ],
+      [
+        "Phone Number",
+        text(order.phone),
+        "Platform",
+        text(order.platform),
+      ],
+      [
+        "Customer Location",
+        text(order.customerLocation),
+        "Enquiry No",
+        text(order.enquiryNo),
+      ],
+      [
+        "Original Requirement *",
+        {
+          content: text(order.originalRequirement),
+          colSpan: 3,
+        },
+      ],
+      [
+        "Additional Details",
+        {
+          content: text(order.additionalDetails),
+          colSpan: 3,
+        },
+      ],
+      [
+        "Delivery Address *",
+        {
+          content: text(order.deliveryAddress),
+          colSpan: 3,
+        },
+      ],
+      [
+        "Assigned Location *",
+        {
+          content: text(locationOf(order)),
+          colSpan: 3,
+        },
+      ],
     ],
     y
   );
 
   y = nextY(doc);
 
-  // ---------- 2. ORDER SCHEDULE ----------
+  // =======================================================
+  // 2. ORDER SCHEDULE
+  // =======================================================
 
-  y = sectionTitle(doc, "Order Schedule", COLORS.blue, y);
+  y = sectionTitle(
+    doc,
+    "Order Schedule",
+    COLORS.blue,
+    y
+  );
 
   infoTable(
     doc,
@@ -218,62 +312,229 @@ export const downloadOrderPdf = (order) => {
 
   y = nextY(doc);
 
-  // ---------- 3. PRODUCT / ITEM DETAILS ----------
+  // =======================================================
+  // 3. PRODUCT / ITEM DETAILS
+  // =======================================================
 
-  y = sectionTitle(doc, "Product / Item Details", COLORS.purple, y);
+  y = sectionTitle(
+    doc,
+    "Product / Item Details",
+    COLORS.purple,
+    y
+  );
 
-  const productRows = (order.products || []).map((product, index) => {
-    const fieldsText = (product.fields || [])
-      .map((field) => `${field.fieldName}: ${field.requestedQuantity}`)
-      .join("\n");
+  // PRODUCT ROWS
 
-    return [
-      index + 1,
-      text(product.finishedMaterialCategoryName),
-      text(product.productName),
-      fieldsText || text(product.size),
-    ];
-  });
+  const productRows = (order.products || []).map(
+    (product, index) => {
+
+      const fieldsText = (
+        product.fields || []
+      )
+        .map(
+          (field) =>
+            `${field.fieldName || field.fieldId?.fieldName || "-"}: ${field.requestedQuantity ?? 0}`
+        )
+        .join("\n");
+
+      return [
+        index + 1,
+
+        text(product.finishedMaterialCategoryName),
+
+        text(
+          product.productName ||
+          product.productId?.name
+        ),
+
+        text(product.size),
+
+        fieldsText || "-",
+
+        rs(
+          product.amount ??
+          product.ratePerPiece ??
+          0
+        ),
+      ];
+    }
+  );
 
   autoTable(doc, {
     ...baseTable,
+
     startY: y,
-    head: [["S.No", "Finished Material", "Product", "Size / Fields"]],
+
+    head: [[
+      "S.No",
+      "Finished Material",
+      "Product",
+      "Size",
+      "Fields / Quantity",
+      "Amount",
+    ]],
+
     body: productRows.length
       ? productRows
-      : [[{ content: "No products.", colSpan: 4, styles: { halign: "center" } }]],
+      : [
+          [
+            {
+              content: "No products.",
+              colSpan: 6,
+              styles: {
+                halign: "center",
+              },
+            },
+          ],
+        ],
+
     columnStyles: {
-      0: { cellWidth: 16 },
+      0: { cellWidth: 12 },
+      1: { cellWidth: 31 },
+      2: { cellWidth: 28 },
+      3: { cellWidth: 20 },
+      4: { cellWidth: "auto" },
+      5: {
+        cellWidth: 25,
+        halign: "right",
+      },
     },
   });
 
   y = nextY(doc);
 
-  // ---------- 4. ADDITIONAL INFORMATION ----------
+  // =======================================================
+  // 3A. ADDITIONAL ITEMS / DESCRIPTION DETAILS
+  // =======================================================
 
-  y = sectionTitle(doc, "Additional Information", COLORS.purple, y);
+  const descriptionRows = (
+    order.descriptions || []
+  ).map((item, index) => {
+
+    const quantity = Number(item.quantity || 0);
+
+    const rate = Number(item.rate || 0);
+
+    const amount = Number(
+      item.amount ?? quantity * rate
+    );
+
+    return [
+      index + 1,
+
+      text(item.description),
+
+      quantity,
+
+      rs(rate),
+
+      rs(amount),
+    ];
+  });
+
+  if (descriptionRows.length > 0) {
+
+    y = sectionTitle(
+      doc,
+      "Additional Items / Description Details",
+      COLORS.purple,
+      y
+    );
+
+    autoTable(doc, {
+      ...baseTable,
+
+      startY: y,
+
+      head: [[
+        "S.No",
+        "Description",
+        "Quantity",
+        "Rate",
+        "Amount",
+      ]],
+
+      body: descriptionRows,
+
+      columnStyles: {
+        0: { cellWidth: 15 },
+        1: { cellWidth: "auto" },
+        2: {
+          cellWidth: 23,
+          halign: "right",
+        },
+        3: {
+          cellWidth: 30,
+          halign: "right",
+        },
+        4: {
+          cellWidth: 30,
+          halign: "right",
+        },
+      },
+    });
+
+    y = nextY(doc);
+  }
+
+  // =======================================================
+  // 4. ADDITIONAL INFORMATION
+  // =======================================================
+
+  y = sectionTitle(
+    doc,
+    "Additional Information",
+    COLORS.purple,
+    y
+  );
 
   infoTable(
     doc,
-    [["Remarks", { content: text(order.remarks), colSpan: 3 }]],
+    [
+      [
+        "Remarks",
+        {
+          content: text(order.remarks),
+          colSpan: 3,
+        },
+      ],
+    ],
     y
   );
 
   y = nextY(doc);
 
-  // ---------- 5. PAYMENT DETAILS ----------
+  // =======================================================
+  // 5. PAYMENT DETAILS
+  // =======================================================
 
-  y = sectionTitle(doc, "Payment Details", COLORS.green, y);
+  y = sectionTitle(
+    doc,
+    "Payment Details",
+    COLORS.green,
+    y
+  );
 
-  // Total Amount + Tax Amount (top)
+  // TOTAL AMOUNT + TAX AMOUNT
+
   infoTable(
     doc,
     [
       [
         "Total Amount",
-        { content: rs(total), styles: { fontStyle: "bold" } },
-        taxPercentage > 0 ? `Tax Amount (${taxPercentage}%)` : "Tax Amount",
-        { content: rs(order.taxAmount), styles: { fontStyle: "bold" } },
+        {
+          content: rs(total),
+          styles: { fontStyle: "bold" },
+        },
+
+        taxPercentage > 0
+          ? `Tax Amount (${taxPercentage}%)`
+          : "Tax Amount",
+
+        {
+          content: rs(order.taxAmount),
+          styles: { fontStyle: "bold" },
+        },
       ],
     ],
     y
@@ -281,15 +542,25 @@ export const downloadOrderPdf = (order) => {
 
   y = nextY(doc, 4);
 
-  // Payment History
+  // PAYMENT HISTORY
+
   const history = Array.isArray(order.paymentHistory)
     ? order.paymentHistory
     : [];
 
   autoTable(doc, {
     ...baseTable,
+
     startY: y,
-    head: [["#", "Date", "Amount", "Mode", "Reference"]],
+
+    head: [[
+      "#",
+      "Date",
+      "Amount",
+      "Mode",
+      "Reference",
+    ]],
+
     body: history.length
       ? history.map((payment, index) => [
           index + 1,
@@ -303,10 +574,14 @@ export const downloadOrderPdf = (order) => {
             {
               content: "No payment received yet.",
               colSpan: 5,
-              styles: { halign: "center", textColor: COLORS.muted },
+              styles: {
+                halign: "center",
+                textColor: COLORS.muted,
+              },
             },
           ],
         ],
+
     columnStyles: {
       0: { cellWidth: 12 },
       2: { halign: "right" },
@@ -315,39 +590,73 @@ export const downloadOrderPdf = (order) => {
 
   y = nextY(doc, 4);
 
-  // Already Paid / Pending Amount / Payment Status
+  // ALREADY PAID / PENDING / STATUS
+
   autoTable(doc, {
     ...baseTable,
+
     startY: y,
-    head: [["Already Paid", "Pending Amount", "Payment Status"]],
-    body: [[rs(paid), rs(pending), status]],
+
+    head: [[
+      "Already Paid",
+      "Pending Amount",
+      "Payment Status",
+    ]],
+
+    body: [[
+      rs(paid),
+      rs(pending),
+      status,
+    ]],
+
     headStyles: {
       fillColor: COLORS.soft,
       textColor: COLORS.muted,
       fontStyle: "normal",
       fontSize: 8,
     },
-    styles: { ...baseTable.styles, fontStyle: "bold", fontSize: 10, cellPadding: 3.5 },
+
+    styles: {
+      ...baseTable.styles,
+      fontStyle: "bold",
+      fontSize: 10,
+      cellPadding: 3.5,
+    },
+
     columnStyles: {
       1: { fillColor: COLORS.orange },
       2: { fillColor: COLORS.greenSoft },
     },
   });
 
-  // ---------- FOOTER (page numbers) ----------
+  // =======================================================
+  // FOOTER - PAGE NUMBERS
+  // =======================================================
 
   const pageCount = doc.getNumberOfPages();
+
   const pageHeight = doc.internal.pageSize.getHeight();
 
-  for (let page = 1; page <= pageCount; page += 1) {
+  for (
+    let page = 1;
+    page <= pageCount;
+    page += 1
+  ) {
     doc.setPage(page);
+
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...COLORS.muted);
-    doc.text(`Page ${page} of ${pageCount}`, pageWidth - MARGIN, pageHeight - 6, {
-      align: "right",
-    });
+
+    doc.text(
+      `Page ${page} of ${pageCount}`,
+      pageWidth - MARGIN,
+      pageHeight - 6,
+      { align: "right" }
+    );
   }
+
+  // DOWNLOAD PDF
 
   doc.save(`${order.orderNo || "order"}.pdf`);
 };
