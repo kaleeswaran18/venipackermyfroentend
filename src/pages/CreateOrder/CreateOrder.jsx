@@ -1508,6 +1508,7 @@ function CreateOrder() {
   // EXPORT THE CURRENT FILTERED ORDERS TO PDF (browser print / Save as PDF)
  
 
+
 const handleDownloadFilteredOrdersPdf = () => {
   if (!filteredOrders.length) {
     showToast("error", "No orders available to export.");
@@ -1537,39 +1538,23 @@ const handleDownloadFilteredOrdersPdf = () => {
 
     if (!products.length) {
       return {
-        materials: "-",
         names: "-",
-        sizes: "-",
         fields: "-",
         amounts: "-",
       };
     }
 
-    const materials = [];
     const names = [];
-    const sizes = [];
     const fields = [];
     const amounts = [];
 
-    products.forEach((product, index) => {
-      materials.push(
-        `${index + 1}. ${escapeHtml(
-          product.finishedMaterialCategoryName ||
-          product.finishedMaterialCategoryId?.name ||
-          "-"
-        )}`
-      );
-
+    products.forEach((product) => {
       names.push(
-        `${index + 1}. ${escapeHtml(
+        escapeHtml(
           product.productName ||
           product.productId?.name ||
           "-"
-        )}`
-      );
-
-      sizes.push(
-        `${index + 1}. ${escapeHtml(product.size || "-")}`
+        )
       );
 
       const productFields = Array.isArray(product.fields)
@@ -1590,25 +1575,23 @@ const handleDownloadFilteredOrdersPdf = () => {
           }).join("<br>")
         : "-";
 
-      fields.push(`${index + 1}. ${fieldText}`);
+      fields.push(fieldText);
 
       amounts.push(
-        `${index + 1}. ₹ ${money(
+        `₹ ${money(
           product.amount ?? product.ratePerPiece ?? 0
         )}`
       );
     });
 
     return {
-      materials: materials.join("<br>"),
-      names: names.join("<br>"),
-      sizes: sizes.join("<br>"),
-      fields: fields.join("<br>"),
-      amounts: amounts.join("<br>"),
+      names: names.join("<br><hr>"),
+      fields: fields.join("<br><hr>"),
+      amounts: amounts.join("<br><hr>"),
     };
   };
 
-  // ADDITIONAL DESCRIPTION DETAILS
+  // ADDITIONAL ITEMS
   const getDescriptionDetails = (order) => {
     const descriptions = Array.isArray(order.descriptions)
       ? order.descriptions
@@ -1616,7 +1599,7 @@ const handleDownloadFilteredOrdersPdf = () => {
 
     if (!descriptions.length) return "-";
 
-    return descriptions.map((item, index) => {
+    return descriptions.map((item) => {
       const quantity = Number(item.quantity || 0);
       const rate = Number(item.rate || 0);
       const amount = Number(
@@ -1624,13 +1607,15 @@ const handleDownloadFilteredOrdersPdf = () => {
       );
 
       return `
-        ${index + 1}. ${escapeHtml(item.description)}
+        <strong>${escapeHtml(item.description)}</strong>
         <br>
         Qty: ${quantity}
-        | Rate: ₹ ${money(rate)}
-        | Amount: ₹ ${money(amount)}
+        <br>
+        Rate: ₹ ${money(rate)}
+        <br>
+        Amount: ₹ ${money(amount)}
       `;
-    }).join("<br><br>");
+    }).join("<hr>");
   };
 
   // GROUP ORDERS COMPANY-WISE
@@ -1652,36 +1637,18 @@ const handleDownloadFilteredOrdersPdf = () => {
     ordersByCompany.entries()
   ).map(([companyName, companyOrders]) => {
 
-    const rows = companyOrders.map((order, index) => {
+    const rows = companyOrders.map((order) => {
       const productDetails = getProductDetails(order);
 
       return `
         <tr>
-          <td>${index + 1}</td>
-
           <td>${escapeHtml(order.orderNo)}</td>
-
-          <td>${escapeHtml(order.customerName)}</td>
-
-          <td>${escapeHtml(order.phone)}</td>
 
           <td>${escapeHtml(formatDate(order.startDate))}</td>
 
           <td>${escapeHtml(formatDate(order.endDate))}</td>
 
           <td>${escapeHtml(getDeliveryStatus(order))}</td>
-
-          <td>${productDetails.materials}</td>
-
-          <td>${productDetails.names}</td>
-
-          <td>${productDetails.sizes}</td>
-
-          <td>${productDetails.fields}</td>
-
-          <td>${productDetails.amounts}</td>
-
-          <td>${getDescriptionDetails(order)}</td>
 
           <td class="amount">
             ₹ ${money(order.totalAmount)}
@@ -1694,6 +1661,14 @@ const handleDownloadFilteredOrdersPdf = () => {
           <td class="amount">
             ₹ ${money(getPendingAmount(order))}
           </td>
+
+          <td>${productDetails.names}</td>
+
+          <td>${productDetails.fields}</td>
+
+          <td>${productDetails.amounts}</td>
+
+          <td>${getDescriptionDetails(order)}</td>
         </tr>
       `;
     }).join("");
@@ -1731,22 +1706,17 @@ const handleDownloadFilteredOrdersPdf = () => {
         <table>
           <thead>
             <tr>
-              <th>S.No</th>
               <th>Order No</th>
-              <th>Customer</th>
-              <th>Phone</th>
               <th>Start Date</th>
               <th>End Date</th>
               <th>Delivery</th>
-              <th>Finished Material</th>
-              <th>Product Name</th>
-              <th>Size</th>
-              <th>Fields / Quantity</th>
-              <th>Product Amount</th>
-              <th>Additional Items</th>
               <th>Total</th>
               <th>Paid</th>
               <th>Pending</th>
+              <th>Product Name</th>
+              <th>Fields / Quantity</th>
+              <th>Product Amount</th>
+              <th>Additional Items</th>
             </tr>
           </thead>
 
@@ -1870,6 +1840,12 @@ const handleDownloadFilteredOrdersPdf = () => {
           white-space: nowrap;
         }
 
+        hr {
+          border: 0;
+          border-top: 1px solid #ddd;
+          margin: 4px 0;
+        }
+
         .overall-total {
           margin-top: 18px;
           padding: 12px;
@@ -1949,6 +1925,7 @@ const handleDownloadFilteredOrdersPdf = () => {
 
   popup.document.close();
 };
+
 
 
 
