@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Edit, Eye, Trash2, FileDown, RotateCcw, Wallet, X, History, Save } from "lucide-react";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import api from "../../api/axios";
+import { downloadPurchaseReport, advanceOf } from "./purchaseReportPdf";
 
 const formatMoney = (value) => Number(value || 0).toLocaleString("en-IN");
-
-// PDF-la ₹ symbol default font-la varaadhu, so "Rs." use panrom
-const pdfMoney = (value) => `Rs. ${formatMoney(value)}`;
 
 const formatDate = (value) => {
   if (!value) return "-";
@@ -322,182 +318,73 @@ function PurchaseList() {
   };
 
   // =====================================================
-  // PDF (supplier wise, full details)
+  // PDF (supplier wise -> date wise, with advance details)
   // =====================================================
 
-  const handleDownloadPdf = () => {
-    if (filteredPurchases.length === 0) {
+  const handleDownloadPdf = async () => {
+    let allPayments = [];
+    try {
+      const response = await api.get("/purchases/bulk-payment");
+      allPayments = response.data?.data || [];
+    } catch (err) {
+      console.error("Load advance details error:", err);
+      window.alert("Unable to load advance payment details. PDF not downloaded.");
+      return;
+    }
+
+    // Bulk payments have no location, so only supplier and month apply.
+    const payments = allPayments.filter(
+      (x) =>
+        (!filterSupplier || x.supplierName === filterSupplier) &&
+        (!filterMonth || getMonthKey(x.paymentDate) === filterMonth)
+    );
+
+    if (filteredPurchases.length === 0 && payments.length === 0) {
       window.alert("No purchases to export.");
       return;
     }
 
-    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-    let y = 14;
-
-    const idOf = (v) => String((v && typeof v === "object" ? v._id : v) || "");
-    const masters = [...items, ...nails, ...consumables];
-    const itemName = (ref) =>
-      getName(ref, "") ||
-      getName(masters.find((m) => String(m._id) === idOf(ref)), "-");
-
-    const newPageIfNeeded = (limit) => {
-      if (y > limit) {
-        doc.addPage();
-        y = 14;
+    // fetch each record's full payment details before building the PDF
+    let failed = 0;
+    const fetchDetail = async (url) => {
+      try {
+        const response = await api.get(url);
+        return response.data?.data || {};
+      } catch (err) {
+        console.error("Payment detail fetch error:", url, err);
+        failed += 1;
+        return {};
       }
     };
 
-    const table = (options) => {
-      autoTable(doc, {
-        startY: y,
-        theme: "grid",
-        styles: { fontSize: 8, cellPadding: 1.5 },
-        headStyles: { fillColor: [30, 64, 175] },
-        footStyles: { fillColor: [219, 234, 254], textColor: 20 },
-        margin: { left: 14, right: 14 },
-        showFoot: "lastPage",
-        ...options,
-      });
-      y = doc.lastAutoTable.finalY + 3;
-    };
-
-    const heading = (text, size) => {
-      doc.setFontSize(size);
-      doc.setFont(undefined, "bold");
-      doc.text(text, 14, y + 3);
-      doc.setFont(undefined, "normal");
-      y += 6;
-    };
-
-    const totalsOf = (rows) =>
-      ["totalAmount", "paidAmount", "pendingAmount"].map((key) =>
-        pdfMoney(rows.reduce((sum, p) => sum + Number(p[key] || 0), 0))
-      );
-
-    heading("Supplier Purchase Report", 16);
-    heading(
-      `Supplier: ${filterSupplier || "All"}  |  Location: ${filterLocation || "All"}  |  Month: ${filterMonth || "All"}`,
-      10
+    const detailedPurchases = await Promise.all(
+      filteredPurchases.map(async (p) => {
+        const d = await fetchDetail(`/purchases/${p._id}`);
+        return { ...p, paymentHistory: d.paymentHistory ?? p.paymentHistory };
+      })
     );
 
-    const groups = {};
-    filteredPurchases.forEach((p) => {
-      const key = p.supplierName || "Unknown Supplier";
-      (groups[key] = groups[key] || []).push(p);
-    });
-
-    Object.keys(groups).sort().forEach((supplier) => {
-      const rows = groups[supplier];
-      newPageIfNeeded(160);
-      heading(`Supplier: ${supplier}`, 13);
-
-      rows.forEach((p) => {
-        const remarks = String(p.remarks || "").replace(/\r\n?/g, "\n");
-        const [main, ...extra] = remarks.split("Additional Remarks:");
-        const additional = extra.length
-          ? extra.join("").trim()
-          : /Stock Details:|Amount Breakup:/.test(main) ? "" : main.trim();
-
-        const charge = (label) => {
-          const m = main.match(
-            new RegExp(`^${label}: Amount ₹([\\d.]+) \\| Tax ([\\d.]+)% ₹([\\d.]+) \\| Total ₹([\\d.]+)`, "m")
-          );
-          return m
-            ? [label, pdfMoney(m[1]), `${m[2]}%`, pdfMoney(m[3]), pdfMoney(m[4])]
-            : [label, "-", "-", "-", "-"];
+    const detailedPayments = await Promise.all(
+      payments.map(async (x) => {
+        const d = await fetchDetail(`/purchases/bulk-payment/${x._id}`);
+        return {
+          ...x,
+          allocations: d.allocations ?? x.allocations,
+          unallocatedAmount: d.unallocatedAmount ?? x.unallocatedAmount,
         };
+      })
+    );
 
-        newPageIfNeeded(160);
-        heading(
-          `${p.purchaseNo || "-"}  |  ${formatDate(p.purchaseDate)}  |  ${getName(p.location)}  |  Phone: ${p.supplierPhone || "-"}`,
-          10
-        );
-        if (p.supplierAddress) {
-          doc.setFontSize(9);
-          const lines = doc.splitTextToSize(`Address: ${p.supplierAddress}`, 268);
-          doc.text(lines, 14, y + 2);
-          y += lines.length * 4 + 2;
-        }
-
-        // PRODUCTS
-        const stocks = p.stockItems?.length ? p.stockItems : [p];
-        table({
-          head: [["#", "Product", "Type", "Size (W x H x Inch : Count)", "Qty", "CFT", "CBM", "Rate", "Amount"]],
-          body: stocks.map((s, i) => {
-            const line = main.match(
-              new RegExp(`^${i + 1}\\. (New Item|Used Item|Nail|Consumable) .*₹([\\d.]+)$`, "m")
-            );
-            const rate = s.rate ?? line?.[2];
-            const amount =
-              s.amount ?? (rate != null ? Number(rate) * Number(s.quantity || 0) : null);
-            const pieces = s.pieces || [];
-
-            return [
-              i + 1,
-              itemName(s.referenceId),
-              line?.[1] || s.type || "-",
-              pieces.map((x) => `${x.width} x ${x.height} x ${x.inch} : ${x.count}`).join("\n") || "-",
-              `${s.quantity ?? "-"} ${s.unit || ""}`,
-              pieces.length ? Number(s.cft || 0).toFixed(4) : "-",
-              pieces.length ? Number(s.cubicMeter || 0).toFixed(6) : "-",
-              rate != null ? pdfMoney(rate) : "-",
-              amount != null ? pdfMoney(amount) : "-",
-            ];
-          }),
-        });
-
-        // PRODUCT + TRANSPORT + LOADING / UNLOADING
-        table({
-          head: [["Charges", "Amount", "Tax %", "Tax Amount", "Total"]],
-          body: [charge("Product"), charge("Transport"), charge("Loading/Unloading")],
-          foot: [["Overall", pdfMoney(p.amount), "", pdfMoney(p.taxAmount), pdfMoney(p.totalAmount)]],
-        });
-
-        // PAYMENTS
-        if (p.paymentHistory?.length) {
-          table({
-            head: [["Payment Date", "Amount", "Mode", "Reference", "Remarks"]],
-            body: p.paymentHistory.map((x) => [
-              formatDate(x.paymentDate),
-              pdfMoney(x.amount),
-              x.paymentMode || "-",
-              x.referenceNo || "-",
-              x.remarks || "-",
-            ]),
-          });
-        }
-
-        // PAID / PENDING / REMARKS
-        table({
-          body: [
-            ["Paid", pdfMoney(p.paidAmount)],
-            ["Pending", pdfMoney(p.pendingAmount)],
-            ["Status", p.paymentStatus || "-"],
-            ["Remarks", additional.replace(/₹/g, "Rs. ") || "-"],
-          ],
-          columnStyles: { 0: { cellWidth: 40, fontStyle: "bold" } },
-        });
-        y += 6;
-      });
-
-      newPageIfNeeded(175);
-      table({
-        head: [["Supplier Summary", "Total", "Paid", "Pending"]],
-        body: [[supplier, ...totalsOf(rows)]],
-      });
-      y += 8;
-    });
-
-    if (Object.keys(groups).length > 1) {
-      newPageIfNeeded(175);
-      table({
-        head: [["Grand Summary", "Total", "Paid", "Pending"]],
-        body: [["All suppliers", ...totalsOf(filteredPurchases)]],
-      });
+    if (failed) {
+      window.alert(`${failed} payment detail(s) could not be loaded. The PDF may be incomplete.`);
     }
 
-    const fileName = `purchase-report-${filterSupplier || "all"}-${filterMonth || "all"}.pdf`;
-    doc.save(fileName.replace(/\s+/g, "-").toLowerCase());
+    downloadPurchaseReport({
+      purchases: detailedPurchases,
+      masters: [...items, ...nails, ...consumables],
+      filters: { supplier: filterSupplier, location: filterLocation, month: filterMonth },
+      bulkPayments: detailedPayments,
+    });
   };
 
   // =====================================================
@@ -762,7 +649,7 @@ function PurchaseList() {
                   </div>
                   <div style={summaryStyle}>
                     <span>Allocated: <strong>₹{formatMoney(bulkPreview.totalAllocated)}</strong></span>
-                    <span>Unallocated: <strong>₹{formatMoney(bulkPreview.unallocatedAmount)}</strong></span>
+                    <span>Advance (Unallocated): <strong>₹{formatMoney(bulkPreview.unallocatedAmount)}</strong></span>
                   </div>
                 </div>
               )}
@@ -793,14 +680,15 @@ function PurchaseList() {
               {bulkError && <div className="purchase-toast purchase-toast-error">{bulkError}</div>}
               <div style={tableScrollStyle}>
                 <table className="purchase-table">
-                  <thead><tr><th>Date</th><th>Supplier</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Supplier</th><th>Amount</th><th>Advance Balance</th><th>Mode</th><th>Reference</th><th>Action</th></tr></thead>
                   <tbody>
-                    {bulkPayments.length === 0 && <tr><td colSpan="6" className="purchase-empty">No bulk payment history found.</td></tr>}
+                    {bulkPayments.length === 0 && <tr><td colSpan="7" className="purchase-empty">No bulk payment history found.</td></tr>}
                     {bulkPayments.map((payment) => (
                       <tr key={payment._id}>
                         <td>{formatDate(payment.paymentDate)}</td>
                         <td>{payment.supplierName || "-"}</td>
                         <td>₹{formatMoney(payment.amount)}</td>
+                        <td>{advanceOf(payment) == null ? "-" : `₹${formatMoney(advanceOf(payment))}`}</td>
                         <td>{payment.paymentMode || "-"}</td>
                         <td>{payment.referenceNumber || "-"}</td>
                         <td>
