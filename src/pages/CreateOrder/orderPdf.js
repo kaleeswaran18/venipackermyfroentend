@@ -90,6 +90,8 @@ const baseTable = {
   margin: {
     left: MARGIN,
     right: MARGIN,
+    top: MARGIN,
+    bottom: MARGIN,
   },
   styles: {
     fontSize: 9,
@@ -98,6 +100,7 @@ const baseTable = {
     lineColor: COLORS.border,
     lineWidth: 0.2,
     valign: "middle",
+    overflow: "linebreak",
   },
   headStyles: {
     fillColor: COLORS.soft,
@@ -163,11 +166,13 @@ export const downloadOrderPdf = (order) => {
   if (!order) return;
 
   const doc = new jsPDF({
+    orientation: "landscape",
     unit: "mm",
     format: "a4",
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
 
   const paid = getPaid(order);
 
@@ -634,8 +639,6 @@ export const downloadOrderPdf = (order) => {
   // =======================================================
 
   const pageCount = doc.getNumberOfPages();
-
-  const pageHeight = doc.internal.pageSize.getHeight();
 
   for (
     let page = 1;
