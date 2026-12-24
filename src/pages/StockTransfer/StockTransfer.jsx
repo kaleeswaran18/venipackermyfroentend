@@ -89,8 +89,11 @@ function StockTransfer() {
   const [editingTransfer, setEditingTransfer] = useState(null);
   const [editForm, setEditForm] = useState({
     quantity: "", unit: "", pieces: [], transferDate: getTodayInputDate(),
-    remarks: "", isNewItem: false,
+    fromLocation: "", toLocation: "", remarks: "", isNewItem: false,
   });
+  const [historyDateFilter, setHistoryDateFilter] = useState("");
+  const [historyTypeFilter, setHistoryTypeFilter] = useState("all");
+  const [historyLocationFilter, setHistoryLocationFilter] = useState("all");
   const [toast, setToast] = useState({ show: false, type: "", message: "" });
   const toastTimer = useRef(null);
 
@@ -432,6 +435,18 @@ function StockTransfer() {
     transfer.itemType === "item" &&
     getName(transfer.category).toLowerCase() === "newitem";
 
+  const filteredTransfers = useMemo(() => {
+    return transfers.filter((transfer) => {
+      const transferDate = getDateInputValue(transfer.transferDate);
+      if (historyDateFilter && transferDate !== historyDateFilter) return false;
+      if (historyTypeFilter !== "all" && transfer.itemType !== historyTypeFilter) return false;
+      if (historyLocationFilter !== "all" &&
+        getId(transfer.fromLocation) !== historyLocationFilter &&
+        getId(transfer.toLocation) !== historyLocationFilter) return false;
+      return true;
+    });
+  }, [transfers, historyDateFilter, historyTypeFilter, historyLocationFilter]);
+
   const openEdit = (transfer) => {
     setEditingTransfer(transfer);
     setEditForm({
@@ -442,6 +457,8 @@ function StockTransfer() {
         count: String(piece.count ?? ""),
       })),
       transferDate: getDateInputValue(transfer.transferDate),
+      fromLocation: getId(transfer.fromLocation),
+      toLocation: getId(transfer.toLocation),
       remarks: transfer.remarks || "",
       isNewItem: getTransferIsNewItem(transfer),
     });
@@ -451,11 +468,24 @@ function StockTransfer() {
     event.preventDefault();
     if (!editingTransfer) return;
 
+    if (!editForm.fromLocation || !editForm.toLocation) {
+      showToast("error", "Please select From and To locations.");
+      return;
+    }
+    if (editForm.fromLocation === editForm.toLocation) {
+      showToast("error", "From and To locations cannot be the same.");
+      return;
+    }
+
     const payload = {
       remarks: editForm.remarks,
       transferDate: editForm.transferDate,
+      fromLocation: editForm.fromLocation,
+      toLocation: editForm.toLocation,
     };
-    if (editForm.isNewItem) {
+    if (editingTransfer.itemType === "finished_material") {
+      // Finished-material quantity editing remains unchanged; only date/location/remarks are corrected here.
+    } else if (editForm.isNewItem) {
       payload.pieces = editForm.pieces
         .filter((piece) => Number(piece.count) > 0)
         .map((piece) => ({
@@ -912,16 +942,16 @@ function StockTransfer() {
                 <button
                   type="button"
                   className="st-secondary-btn"
-                  onClick={() => downloadTransferPdf(transfers, exportHelpers)}
-                  disabled={historyLoading || loading || !transfers.length}
+                  onClick={() => downloadTransferPdf(filteredTransfers, exportHelpers)}
+                  disabled={historyLoading || loading || !filteredTransfers.length}
                 >
                   <Download size={15} /> PDF
                 </button>
                 <button
                   type="button"
                   className="st-secondary-btn"
-                  onClick={() => downloadTransferExcel(transfers, exportHelpers)}
-                  disabled={historyLoading || loading || !transfers.length}
+                  onClick={() => downloadTransferExcel(filteredTransfers, exportHelpers)}
+                  disabled={historyLoading || loading || !filteredTransfers.length}
                 >
                   <FileSpreadsheet size={15} /> Excel
                 </button>
@@ -930,10 +960,37 @@ function StockTransfer() {
                 </button>
               </div>
             </div>
+            <div className="st-form-grid" style={{ margin: "16px 0", alignItems: "end" }}>
+              <div className="st-field">
+                <label htmlFor="st-history-date">Transfer Date</label>
+                <input id="st-history-date" type="date" value={historyDateFilter}
+                  onChange={(event) => setHistoryDateFilter(event.target.value)} />
+              </div>
+              <div className="st-field">
+                <label htmlFor="st-history-type">Stock Type</label>
+                <select id="st-history-type" value={historyTypeFilter}
+                  onChange={(event) => setHistoryTypeFilter(event.target.value)}>
+                  <option value="all">All Stock Types</option>
+                  {STOCK_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+                </select>
+              </div>
+              <div className="st-field">
+                <label htmlFor="st-history-location">Location</label>
+                <select id="st-history-location" value={historyLocationFilter}
+                  onChange={(event) => setHistoryLocationFilter(event.target.value)}>
+                  <option value="all">All Locations</option>
+                  {locations.map((location) => <option key={location._id} value={location._id}>{location.name}</option>)}
+                </select>
+              </div>
+              <button type="button" className="st-secondary-btn" onClick={() => {
+                setHistoryDateFilter(""); setHistoryTypeFilter("all"); setHistoryLocationFilter("all");
+              }}>Clear Filters</button>
+            </div>
+            <p className="st-hint">Showing {filteredTransfers.length} of {transfers.length} transfers</p>
             {historyLoading ? (
               <div className="st-empty-state">Loading transfer history...</div>
-            ) : transfers.length === 0 ? (
-              <div className="st-empty-state">No stock transfers found.</div>
+            ) : filteredTransfers.length === 0 ? (
+              <div className="st-empty-state">No stock transfers found for the selected filters.</div>
             ) : (
               <div className="st-table-scroll">
                 <table className="st-history-table">
@@ -944,7 +1001,7 @@ function StockTransfer() {
                     </tr>
                   </thead>
                   <tbody>
-                    {transfers.map((transfer) => {
+                    {filteredTransfers.map((transfer) => {
                       const newItem = getTransferIsNewItem(transfer);
                       const transferred = transfer.itemType === "finished_material"
                         ? Object.entries(transfer.values || {}).map(([field, value]) => `${field}: ${value}`).join(" | ")
@@ -984,13 +1041,9 @@ function StockTransfer() {
                           <td>{transferred}</td>
                           <td>{transfer.remarks || "—"}</td>
                           <td>
-                            {transfer.itemType === "finished_material" ? (
-                              <span className="st-hint">—</span>
-                            ) : (
-                              <button type="button" className="st-edit-btn" onClick={() => openEdit(transfer)}>
-                                <Pencil size={14} /> Edit
-                              </button>
-                            )}
+                            <button type="button" className="st-edit-btn" onClick={() => openEdit(transfer)}>
+                              <Pencil size={14} /> Edit
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1030,7 +1083,29 @@ function StockTransfer() {
               />
             </div>
 
-            {editForm.isNewItem ? (
+            <div className="st-form-grid">
+              <div className="st-field">
+                <label htmlFor="st-edit-from-location">From Location *</label>
+                <select id="st-edit-from-location" value={editForm.fromLocation}
+                  onChange={(event) => setEditForm((previous) => ({ ...previous, fromLocation: event.target.value }))} required>
+                  <option value="">Select From Location</option>
+                  {locations.map((location) => <option key={location._id} value={location._id}>{location.name}</option>)}
+                </select>
+              </div>
+              <div className="st-field">
+                <label htmlFor="st-edit-to-location">To Location *</label>
+                <select id="st-edit-to-location" value={editForm.toLocation}
+                  onChange={(event) => setEditForm((previous) => ({ ...previous, toLocation: event.target.value }))} required>
+                  <option value="">Select To Location</option>
+                  {locations.filter((location) => location._id !== editForm.fromLocation)
+                    .map((location) => <option key={location._id} value={location._id}>{location.name}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {editingTransfer.itemType === "finished_material" ? (
+              <p className="st-hint">Finished material quantities are unchanged. You can correct the date and locations.</p>
+            ) : editForm.isNewItem ? (
               <div className="st-edit-piece-list">
                 <label>Piece Size Counts</label>
                 {editForm.pieces.map((piece, index) => (
