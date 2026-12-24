@@ -144,6 +144,39 @@ const getDayStatus = (employeeDay) => employeeDay?.status || "-";
 const getUserName = (user) =>
   user?.name || user?.email || (typeof user === "string" ? user : "-");
 
+// Stock report helpers
+const toNumber = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+};
+
+const getStockHistoryDate = (entry) =>
+  formatDateKey(entry?.movementDate || entry?.date || entry?.createdAt);
+
+const getStockReferenceName = (stock) => {
+  const reference = stock?.referenceId;
+  if (reference && typeof reference === "object") {
+    return reference.name || reference.itemName || reference.productName || "-";
+  }
+  return stock?.itemName || stock?.name || "-";
+};
+
+const getStockValues = (value) => {
+  if (!value) return {};
+  if (value instanceof Map) return Object.fromEntries(value);
+  if (typeof value.toObject === "function") return value.toObject();
+  return typeof value === "object" ? value : {};
+};
+
+const getSnapshotValues = (snapshot) => {
+  if (!snapshot) return {};
+  if (snapshot.values) return getStockValues(snapshot.values);
+  return getStockValues(snapshot);
+};
+
+const getStockMovementTotal = (values) =>
+  Object.values(getStockValues(values)).reduce((sum, value) => sum + toNumber(value), 0);
+
 // Company name: categoryDetails (updates) or company (updatesHistory)
 const getCompanyName = (data) => {
   if (!data) return "";
@@ -368,6 +401,10 @@ function DailyHistoryPage() {
   const [selectedLocationId, setSelectedLocationId] = useState("all");
   const [attendanceWeeks, setAttendanceWeeks] = useState([]);
   const [customerDeliveries, setCustomerDeliveries] = useState([]);
+  const [openingStocks, setOpeningStocks] = useState([]);
+  const [finishedMaterialStocks, setFinishedMaterialStocks] = useState([]);
+  const [stockReportLoading, setStockReportLoading] = useState(false);
+  const [stockReportError, setStockReportError] = useState("");
   const [moduleLoading, setModuleLoading] = useState(false);
   const [moduleError, setModuleError] = useState("");
 
@@ -453,6 +490,37 @@ function DailyHistoryPage() {
   }, []);
 
   // =========================================
+  // GET STOCK DATA FOR DATE-WISE OVERALL STOCK
+  // =========================================
+  useEffect(() => {
+    const fetchStockReportData = async () => {
+      try {
+        setStockReportLoading(true);
+        setStockReportError("");
+
+        const [openingResponse, finishedResponse] = await Promise.all([
+          api.get("/opening-stock"),
+          api.get("/finished-material-product-stock"),
+        ]);
+
+        setOpeningStocks(openingResponse.data?.data || []);
+        setFinishedMaterialStocks(finishedResponse.data?.data || []);
+      } catch (err) {
+        console.error("Overall stock report fetch error:", err);
+        setStockReportError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to load overall stock report"
+        );
+      } finally {
+        setStockReportLoading(false);
+      }
+    };
+
+    fetchStockReportData();
+  }, []);
+
+  // =========================================
   // SELECTED DAY
   // =========================================
 
@@ -535,6 +603,106 @@ function DailyHistoryPage() {
 
     return counts;
   }, [historyEntries]);
+
+  // Date-wise OpeningStock report. Stock history snapshots are used so
+  // historical dates do not display today's currentStock as past stock.
+  const openingStockReport = useMemo(() => {
+    if (!selectedDate) return [];
+
+    return openingStocks
+      .filter((stock) => selectedLocationId === "all" ||
+        getId(stock.locationId) === selectedLocationId)
+      .map((stock) => {
+        const history = [...(stock.stockHistory || [])]
+          .filter((entry) => getStockHistoryDate(entry) <= selectedDate)
+          .sort((a, b) =>
+            new Date(a.movementDate || a.date || a.createdAt) -
+            new Date(b.movementDate || b.date || b.createdAt)
+          );
+
+        const dayHistory = history.filter(
+          (entry) => getStockHistoryDate(entry) === selectedDate
+        );
+        if (dayHistory.length === 0) return null;
+
+        const firstDayEntry = dayHistory[0];
+        const lastDayEntry = dayHistory[dayHistory.length - 1];
+        const opening = toNumber(firstDayEntry.oldStock);
+        const closing = toNumber(lastDayEntry.newStock);
+
+        const added = dayHistory.reduce((sum, entry) => {
+          const difference = toNumber(entry.newStock) - toNumber(entry.oldStock);
+          return sum + Math.max(difference, 0);
+        }, 0);
+        const used = dayHistory.reduce((sum, entry) => {
+          const difference = toNumber(entry.oldStock) - toNumber(entry.newStock);
+          return sum + Math.max(difference, 0);
+        }, 0);
+
+        return {
+          id: stock._id,
+          type: stock.type || stock.itemType || "-",
+          name: getStockReferenceName(stock),
+          location: getLocationName(stock.locationId),
+          unit: stock.unit || "",
+          opening,
+          added,
+          used,
+          closing,
+        };
+      })
+      .filter(Boolean);
+  }, [openingStocks, selectedDate, selectedLocationId]);
+
+  // Finished-material stock report, grouped by the existing stock document.
+  const finishedMaterialStockReport = useMemo(() => {
+    if (!selectedDate) return [];
+
+    return finishedMaterialStocks
+      .filter((stock) => selectedLocationId === "all" ||
+        getId(stock.locationId || stock.location) === selectedLocationId)
+      .map((stock) => {
+        const dayHistory = (stock.stockHistory || [])
+          .filter((entry) => getStockHistoryDate(entry) === selectedDate)
+          .sort((a, b) =>
+            new Date(a.date || a.createdAt) - new Date(b.date || b.createdAt)
+          );
+        if (dayHistory.length === 0) return null;
+
+        const first = dayHistory[0];
+        const last = dayHistory[dayHistory.length - 1];
+        const openingValues = getSnapshotValues(first.beforeStock);
+        const closingValues = getSnapshotValues(last.afterStock);
+        const fieldNames = new Set([
+          ...Object.keys(openingValues),
+          ...Object.keys(closingValues),
+          ...dayHistory.flatMap((entry) => Object.keys(getStockValues(entry.values))),
+        ]);
+
+        const values = [...fieldNames].map((fieldName) => {
+          const opening = toNumber(openingValues[fieldName]);
+          const closing = toNumber(closingValues[fieldName]);
+          const added = dayHistory.reduce((sum, entry) => {
+            if (entry.movementDirection !== "ADD") return sum;
+            return sum + toNumber(getStockValues(entry.values)[fieldName]);
+          }, 0);
+          const used = dayHistory.reduce((sum, entry) => {
+            if (entry.movementDirection !== "REMOVE") return sum;
+            return sum + toNumber(getStockValues(entry.values)[fieldName]);
+          }, 0);
+          return { fieldName, opening, added, used, closing };
+        });
+
+        return {
+          id: stock._id,
+          company: stock.categoryId?.name || stock.category?.name || "-",
+          product: stock.productId?.name || stock.product?.name || "-",
+          location: getLocationName(stock.locationId || stock.location),
+          values,
+        };
+      })
+      .filter(Boolean);
+  }, [finishedMaterialStocks, selectedDate, selectedLocationId]);
 
   const scrollStrip = (direction) => {
     stripRef.current?.scrollBy({
@@ -1370,6 +1538,94 @@ function DailyHistoryPage() {
                       />
                     ))}
                   </div>
+                )}
+              </Section>
+
+              {/* ======================================
+                  DATE-WISE OVERALL STOCK
+              ======================================= */}
+              <Section
+                tone="slate"
+                Icon={Boxes}
+                title="Overall Stock Report"
+                count={`${openingStockReport.length + finishedMaterialStockReport.length} Records`}
+              >
+                {stockReportLoading ? (
+                  <EmptyState text="Loading overall stock..." />
+                ) : stockReportError ? (
+                  <EmptyState text={stockReportError} />
+                ) : openingStockReport.length === 0 && finishedMaterialStockReport.length === 0 ? (
+                  <EmptyState text="No stock history available for this date and location" />
+                ) : (
+                  <>
+                    {openingStockReport.length > 0 && (
+                      <div className="dh-table-wrap" style={{ marginBottom: 18 }}>
+                        <h4 style={{ padding: "12px 14px 0" }}>Item / Nail / Consumable</h4>
+                        <table className="dh-table">
+                          <thead>
+                            <tr>
+                              <th>Type</th>
+                              <th>Item</th>
+                              <th>Opening</th>
+                              <th>Added</th>
+                              <th>Used</th>
+                              <th>Closing</th>
+                              <th>Location</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {openingStockReport.map((stock) => (
+                              <tr key={stock.id}>
+                                <td>{formatLabel(stock.type)}</td>
+                                <td>{stock.name}</td>
+                                <td>{stock.opening} {stock.unit}</td>
+                                <td>{stock.added} {stock.unit}</td>
+                                <td>{stock.used} {stock.unit}</td>
+                                <td>{stock.closing} {stock.unit}</td>
+                                <td>{stock.location}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {finishedMaterialStockReport.length > 0 && (
+                      <div className="dh-table-wrap">
+                        <h4 style={{ padding: "12px 14px 0" }}>Finished Material</h4>
+                        <table className="dh-table">
+                          <thead>
+                            <tr>
+                              <th>Company</th>
+                              <th>Product</th>
+                              <th>Field</th>
+                              <th>Opening</th>
+                              <th>Added</th>
+                              <th>Used</th>
+                              <th>Closing</th>
+                              <th>Location</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {finishedMaterialStockReport.flatMap((stock) =>
+                              stock.values.map((value) => (
+                                <tr key={`${stock.id}-${value.fieldName}`}>
+                                  <td>{stock.company}</td>
+                                  <td>{stock.product}</td>
+                                  <td>{formatLabel(value.fieldName)}</td>
+                                  <td>{value.opening}</td>
+                                  <td>{value.added}</td>
+                                  <td>{value.used}</td>
+                                  <td>{value.closing}</td>
+                                  <td>{stock.location}</td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
                 )}
               </Section>
 
