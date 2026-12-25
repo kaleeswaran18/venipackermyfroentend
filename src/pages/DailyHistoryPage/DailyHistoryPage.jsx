@@ -1876,78 +1876,106 @@ function DailyHistoryPage() {
                 tone="purple"
                 Icon={Truck}
                 title="Customer Delivery"
-                count={`${deliveryRecords.length} Records`}
+                count={`${deliveryRecords.length} Orders`}
               >
                 {deliveryRecords.length === 0 ? (
                   <EmptyState text="No customer delivery records for this date and location" />
                 ) : (
                   <div className="dh-record-grid">
-                    {deliveryRecords.map((delivery) => (
-                      <article className="dh-record dh-tone-purple" key={delivery._id}>
-                        <div className="dh-record-top">
-                          <div className="dh-record-name">
-                            <h4>Customer Delivery</h4>
-                            <div className="dh-record-meta">
-                              <span className="dh-badge">{delivery.deliveryStatus || "-"}</span>
-                              <span className="dh-sub">
-                                {delivery.deliveryNo || "-"} · {formatDateKey(delivery.actualDeliveryDate)}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+                    {deliveryRecords.map((delivery) => {
+                      const products = delivery.products || [];
+                      const allFieldNames = [
+                        ...new Set(
+                          products.flatMap((product) =>
+                            (product.fields || [])
+                              .map((field) => field.fieldName)
+                              .filter(Boolean)
+                          )
+                        ),
+                      ];
 
-                        <div className="dh-details">
-                          <strong>
-                            {delivery.companyId?.companyName || delivery.customerName || "-"}
-                          </strong>
-                        </div>
-
-                        {(delivery.products || []).map((product, productIndex) => {
-                          const fields = product.fields || [];
-                          const fieldNames = [...new Set(fields.map((field) => field.fieldName).filter(Boolean))];
-
-                          return (
-                            <div className="dh-old" key={product._id || product.productId || productIndex}>
-                              <p className="dh-remark">
-                                <strong>{product.productName || "-"}</strong>
-                                {product.size ? ` (${product.size})` : ""}
-                                {product.finishedMaterialCategoryName
-                                  ? ` · ${product.finishedMaterialCategoryName}`
-                                  : ""}
-                              </p>
-
-                              <div className="dh-table-wrap">
-                                <table className="dh-table">
-                                  <thead>
-                                    <tr>
-                                      <th>Quantity</th>
-                                      {fieldNames.map((fieldName) => (
-                                        <th key={fieldName}>{fieldName}</th>
-                                      ))}
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {[
-                                      ["Ordered", "orderedQuantity"],
-                                      ["Delivered", "deliveredQuantity"],
-                                      ["Pending", "pendingQuantity"],
-                                    ].map(([label, key]) => (
-                                      <tr key={key}>
-                                        <th>{label}</th>
-                                        {fieldNames.map((fieldName) => {
-                                          const field = fields.find((item) => item.fieldName === fieldName);
-                                          return <td key={`${key}-${fieldName}`}>{field?.[key] ?? 0}</td>;
-                                        })}
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
+                      return (
+                        <article className="dh-record dh-tone-purple" key={delivery._id}>
+                          <div className="dh-record-top">
+                            <div className="dh-record-name">
+                              <h4>{delivery.deliveryNo || "Customer Delivery"}</h4>
+                              <div className="dh-record-meta">
+                                <span className="dh-badge">{delivery.deliveryStatus || "-"}</span>
+                                <span className="dh-sub">
+                                  {formatDateKey(delivery.actualDeliveryDate)}
+                                </span>
                               </div>
                             </div>
-                          );
-                        })}
-                      </article>
-                    ))}
+                          </div>
+
+                          <div className="dh-details">
+                            <strong>
+                              {delivery.companyId?.companyName || delivery.customerName || "-"}
+                            </strong>
+                            <span>{getLocationName(delivery.orderId?.assignedLocation)}</span>
+                          </div>
+
+                          <div className="dh-table-wrap">
+                            <table className="dh-table">
+                              <thead>
+                                <tr>
+                                  <th>Product</th>
+                                  <th>Category</th>
+                                  <th>Quantity</th>
+                                  {allFieldNames.map((fieldName) => (
+                                    <th key={fieldName}>{fieldName}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {products.flatMap((product, productIndex) => {
+                                  const fields = product.fields || [];
+                                  const quantityRows = [
+                                    ["Ordered", "orderedQuantity"],
+                                    ["Delivered", "deliveredQuantity"],
+                                    ["Pending", "pendingQuantity"],
+                                  ];
+
+                                  return quantityRows.map(([label, key], rowIndex) => (
+                                    <tr key={`${product._id || productIndex}-${key}`}>
+                                      {rowIndex === 0 && (
+                                        <>
+                                          <td rowSpan={3}>
+                                            <strong>{product.productName || "-"}</strong>
+                                            {product.size ? ` (${product.size})` : ""}
+                                          </td>
+                                          <td rowSpan={3}>
+                                            {product.finishedMaterialCategoryName || "-"}
+                                          </td>
+                                        </>
+                                      )}
+                                      <td><strong>{label}</strong></td>
+                                      {allFieldNames.map((fieldName) => {
+                                        const field = fields.find(
+                                          (item) => item.fieldName === fieldName
+                                        );
+                                        return (
+                                          <td key={`${key}-${fieldName}`}>
+                                            {field?.[key] ?? "-"}
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  ));
+                                })}
+                                {products.length === 0 && (
+                                  <tr>
+                                    <td colSpan={3 + allFieldNames.length} className="dh-table-empty">
+                                      No product details available
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
                 )}
               </Section>
