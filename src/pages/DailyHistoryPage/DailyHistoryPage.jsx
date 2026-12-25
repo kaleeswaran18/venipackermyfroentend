@@ -727,8 +727,21 @@ function DailyHistoryPage() {
             if (!types.includes(type) || (direction && entryDirection !== direction)) return sum;
             return sum + toNumber(getStockValues(entry.values)[fieldName]);
           }, 0);
-          const production = movement(["PRODUCTION", "PRODUCTION_EDIT"], "ADD") -
-            movement(["PRODUCTION_EDIT"], "REMOVE");
+          // Production report must show the final saved production quantity
+          // from DailyHistory.updates, not the stockHistory audit deltas.
+          // Edit audit entries can contain REMOVE values (e.g. -5) even when
+          // the final production value is zero.
+          const stockLocationId = getId(stock.locationId || stock.location);
+          const stockProductId = getId(stock.productId || stock.product);
+          const stockCategoryId = getId(stock.categoryId || stock.category);
+          const production = (selectedHistory?.updates || []).reduce((sum, update) => {
+            if (update.type !== "production") return sum;
+            if (getId(update.locationId) !== stockLocationId) return sum;
+            const data = update.data || {};
+            if (getId(data.productId) !== stockProductId) return sum;
+            if (stockCategoryId && getId(data.categoryId) !== stockCategoryId) return sum;
+            return sum + toNumber(getStockValues(data.values)[fieldName]);
+          }, 0);
           const transferIn = movement(["TRANSFER_IN"], "ADD");
           const transferOut = movement(["TRANSFER_OUT"], "REMOVE");
           const dispatch = movement(["DISPATCH", "CUSTOMER_DELIVERY"], "REMOVE");
@@ -767,7 +780,7 @@ function DailyHistoryPage() {
           fields,
         };
       });
-  }, [finishedMaterialStocks, selectedDate, selectedLocationId]);
+  }, [finishedMaterialStocks, selectedDate, selectedLocationId, selectedHistory]);
 
   const scrollStrip = (direction) => {
     stripRef.current?.scrollBy({
