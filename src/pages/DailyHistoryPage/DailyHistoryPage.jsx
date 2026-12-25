@@ -123,6 +123,16 @@ const getActionLabel = (action) => {
 const getLocationName = (location) =>
   location?.name || (typeof location === "string" ? location : "-");
 
+// Safely resolve populated names or plain string values used in stock reports.
+const getName = (value) => {
+  if (!value) return "—";
+  if (typeof value === "string") return value;
+  if (typeof value === "object") {
+    return value.name || value.categoryName || value.itemName || value.productName || "—";
+  }
+  return String(value);
+};
+
 const getId = (value) => {
   if (!value) return "";
   if (typeof value === "object") return String(value._id || value.id || "");
