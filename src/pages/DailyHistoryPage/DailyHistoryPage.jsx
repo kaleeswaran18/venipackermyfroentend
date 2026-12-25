@@ -417,6 +417,7 @@ function DailyHistoryPage() {
   const [stockReportLoading, setStockReportLoading] = useState(false);
   const [stockReportError, setStockReportError] = useState("");
   const [activeStockTab, setActiveStockTab] = useState("finished_material");
+  const [activeFinishedCompany, setActiveFinishedCompany] = useState("mcity");
   const [activeOverallType, setActiveOverallType] = useState("item");
   const [activeItemCategory, setActiveItemCategory] = useState("new");
   const [moduleLoading, setModuleLoading] = useState(false);
@@ -1616,16 +1617,39 @@ function DailyHistoryPage() {
                     {activeStockTab === "finished_material" ? (
                       <div className="dh-table-wrap" style={{ marginBottom: 18 }}>
                         <h4 style={{ padding: "12px 14px 0" }}>Finished Material Daily Report</h4>
-                        {finishedMaterialStockReport.length === 0 ? (
-                          <EmptyState text="No finished material products found for this date and location" />
-                        ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: "12px 14px" }}>
+                          <button
+                            type="button"
+                            onClick={() => setActiveFinishedCompany("mcity")}
+                            className={`dh-filter ${activeFinishedCompany === "mcity" ? "active" : ""}`}
+                          >
+                            Mcity
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveFinishedCompany("othercompany")}
+                            className={`dh-filter ${activeFinishedCompany === "othercompany" ? "active" : ""}`}
+                          >
+                            Other Company
+                          </button>
+                        </div>
+                        {(() => {
+                          const rows = finishedMaterialStockReport.filter((stock) => {
+                            const company = String(stock.company || "").toLowerCase().replace(/[\\s_-]/g, "");
+                            return activeFinishedCompany === "mcity"
+                              ? company.includes("mcity")
+                              : !company.includes("mcity");
+                          });
+                          return rows.length === 0 ? (
+                          <EmptyState text={`No ${activeFinishedCompany === "mcity" ? "Mcity" : "Other Company"} finished material products found for this date and location`} />
+                          ) : (
                           <div style={{ overflowX: "auto" }}>
                             <table className="dh-table">
                               <thead>
                                 <tr>
                                   <th colSpan="3" style={{ textAlign: "center" }}>Product</th>
                                   {["Opening Stock", "Production", "Stock Transfer In", "Stock Transfer Out", "Dispatch", "Closing Stock"].map((group) => (
-                                    <th key={group} colSpan={1 + [...new Set(finishedMaterialStockReport.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].length} style={{ textAlign: "center" }}>{group}</th>
+                                    <th key={group} colSpan={1 + [...new Set(rows.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].length} style={{ textAlign: "center" }}>{group}</th>
                                   ))}
                                 </tr>
                                 <tr>
@@ -1633,14 +1657,14 @@ function DailyHistoryPage() {
                                   {["opening", "production", "transferIn", "transferOut", "dispatch", "closing"].map((group) => (
                                     <React.Fragment key={group}>
                                       <th>Size</th>
-                                      {[...new Set(finishedMaterialStockReport.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${group}-${field}`}>{formatLabel(field)}</th>)}
+                                      {[...new Set(rows.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${group}-${field}`}>{formatLabel(field)}</th>)}
                                     </React.Fragment>
                                   ))}
                                 </tr>
                               </thead>
                               <tbody>
-                                {finishedMaterialStockReport.map((stock) => {
-                                  const fieldNames = [...new Set(finishedMaterialStockReport.flatMap((item) => item.fields.map((field) => field.fieldName)))];
+                                {rows.map((stock) => {
+                                  const fieldNames = [...new Set(rows.flatMap((item) => item.fields.map((field) => field.fieldName)))];
                                   const valueFor = (field, key) => stock.fields.find((item) => item.fieldName === field)?.[key] || 0;
                                   const cellsFor = (key) => <><td>{stock.product}</td>{fieldNames.map((field) => <td key={`${stock.id}-${key}-${field}`}>{valueFor(field, key)}</td>)}</>;
                                   return <tr key={stock.id}><td>{stock.company}</td><td>{stock.product}</td><td>{stock.location}</td>{cellsFor("opening")}{cellsFor("production")}{cellsFor("transferIn")}{cellsFor("transferOut")}{cellsFor("dispatch")}{cellsFor("closing")}</tr>;
@@ -1648,13 +1672,14 @@ function DailyHistoryPage() {
                                 <tr>
                                   <th colSpan="3">TOTAL</th>
                                   {["opening", "production", "transferIn", "transferOut", "dispatch", "closing"].map((key) => (
-                                    <React.Fragment key={key}><th>-</th>{[...new Set(finishedMaterialStockReport.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${key}-${field}`}>{finishedMaterialStockReport.reduce((sum, stock) => sum + toNumber(stock.fields.find((item) => item.fieldName === field)?.[key]), 0)}</th>)}</React.Fragment>
+                                    <React.Fragment key={key}><th>-</th>{[...new Set(rows.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${key}-${field}`}>{rows.reduce((sum, stock) => sum + toNumber(stock.fields.find((item) => item.fieldName === field)?.[key]), 0)}</th>)}</React.Fragment>
                                   ))}
                                 </tr>
                               </tbody>
                             </table>
                           </div>
-                        )}
+                          );
+                        })()}
                       </div>
                     ) : (
                       <div className="dh-table-wrap">
