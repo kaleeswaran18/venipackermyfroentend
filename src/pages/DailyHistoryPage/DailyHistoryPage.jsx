@@ -1665,41 +1665,58 @@ function DailyHistoryPage() {
                           return rows.length === 0 ? (
                           <EmptyState text={`No ${activeFinishedCompany === "mcity" ? "M CITY" : "OTHERS COMPANY"} finished material products found for this date and location`} />
                           ) : (
-                          <div style={{ overflowX: "auto" }}>
-                            <table className="dh-table">
-                              <thead>
-                                <tr>
-                                  <th colSpan="3" style={{ textAlign: "center" }}>Product</th>
-                                  {["Opening Stock", "Production", "Stock Transfer In", "Stock Transfer Out", "Dispatch", "Closing Stock"].map((group) => (
-                                    <th key={group} colSpan={1 + [...new Set(rows.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].length} style={{ textAlign: "center" }}>{group}</th>
-                                  ))}
-                                </tr>
-                                <tr>
-                                  <th>Company</th><th>Product</th><th>Location</th>
-                                  {["opening", "production", "transferIn", "transferOut", "dispatch", "closing"].map((group) => (
-                                    <React.Fragment key={group}>
-                                      <th>Size</th>
-                                      {[...new Set(rows.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${group}-${field}`}>{formatLabel(field)}</th>)}
-                                    </React.Fragment>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {rows.map((stock) => {
-                                  const fieldNames = [...new Set(rows.flatMap((item) => item.fields.map((field) => field.fieldName)))];
-                                  const valueFor = (field, key) => stock.fields.find((item) => item.fieldName === field)?.[key] || 0;
-                                  const cellsFor = (key) => <><td>{stock.product}</td>{fieldNames.map((field) => <td key={`${stock.id}-${key}-${field}`}>{valueFor(field, key)}</td>)}</>;
-                                  return <tr key={stock.id}><td>{stock.company}</td><td>{stock.product}</td><td>{stock.location}</td>{cellsFor("opening")}{cellsFor("production")}{cellsFor("transferIn")}{cellsFor("transferOut")}{cellsFor("dispatch")}{cellsFor("closing")}</tr>;
-                                })}
-                                <tr>
-                                  <th colSpan="3">TOTAL</th>
-                                  {["opening", "production", "transferIn", "transferOut", "dispatch", "closing"].map((key) => (
-                                    <React.Fragment key={key}><th>-</th>{[...new Set(rows.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${key}-${field}`}>{rows.reduce((sum, stock) => sum + toNumber(stock.fields.find((item) => item.fieldName === field)?.[key]), 0)}</th>)}</React.Fragment>
-                                  ))}
-                                </tr>
-                              </tbody>
-                            </table>
-                          </div>
+                           <div style={{ overflowX: "auto" }}>
+                             {(() => {
+                               const fieldNames = ["base", "top", "reaper"];
+                               const groups = [
+                                 ["Opening Stock", "opening"],
+                                 ["Production", "production"],
+                                 ["Stock Transfer In", "transferIn"],
+                                 ["Stock Transfer Out", "transferOut"],
+                                 ["Dispatch", "dispatch"],
+                                 ["Closing Stock", "closing"],
+                               ];
+                               const totalFor = (fieldName, key) =>
+                                 rows.reduce((sum, stock) => {
+                                   const field = stock.fields.find(
+                                     (item) => String(item.fieldName).toLowerCase().replace(/[^a-z]/g, "") === fieldName
+                                   );
+                                   return sum + toNumber(field?.[key]);
+                                 }, 0);
+
+                               return (
+                                 <table className="dh-table">
+                                   <thead>
+                                     <tr>
+                                       {groups.map(([label]) => (
+                                         <th key={label} colSpan={3} style={{ textAlign: "center" }}>{label}</th>
+                                       ))}
+                                     </tr>
+                                     <tr>
+                                       {groups.map(([label, key]) => (
+                                         <React.Fragment key={key}>
+                                           {fieldNames.map((field) => (
+                                             <th key={`${key}-${field}`}>{formatLabel(field)}</th>
+                                           ))}
+                                         </React.Fragment>
+                                       ))}
+                                     </tr>
+                                   </thead>
+                                   <tbody>
+                                     <tr>
+                                       {groups.map(([label, key]) => (
+                                         <React.Fragment key={key}>
+                                           {fieldNames.map((field) => (
+                                             <td key={`${key}-${field}`}>{totalFor(field, key)}</td>
+                                           ))}
+                                         </React.Fragment>
+                                       ))}
+                                     </tr>
+                                   </tbody>
+                                 </table>
+                               );
+                             })()}
+                           </div>
                           );
                         })()}
                       </div>
