@@ -1962,7 +1962,10 @@ function DailyHistoryPage() {
                           ) : (
                            <div style={{ overflowX: "auto" }}>
                              {(() => {
-                               const fieldNames = ["base", "top", "reaper"];
+                               // M CITY uses BASE / TOP / REAPER; OTHERS COMPANY uses BOX / PALLET.
+                               const fieldNames = activeFinishedCompany === "othercompany"
+                                 ? ["box", "pallet"]
+                                 : ["base", "top", "reaper"];
                                const groups = [
                                  ["Opening Stock", "opening"],
                                  ["Production", "production"],
@@ -1984,7 +1987,7 @@ function DailyHistoryPage() {
                                    <thead>
                                      <tr>
                                        {groups.map(([label]) => (
-                                         <th key={label} colSpan={4} style={{ textAlign: "center" }}>{label}</th>
+                                         <th key={label} colSpan={fieldNames.length + 1} style={{ textAlign: "center" }}>{label}</th>
                                        ))}
                                      </tr>
                                      <tr>
