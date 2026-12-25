@@ -187,6 +187,13 @@ const getSnapshotValues = (snapshot) => {
 const getStockMovementTotal = (values) =>
   Object.values(getStockValues(values)).reduce((sum, value) => sum + toNumber(value), 0);
 
+// Format movement details as location-wise quantities.
+const formatLocationBreakdown = (entries) =>
+  entries
+    .filter((entry) => toNumber(entry.quantity) !== 0)
+    .map((entry) => `${entry.location || "Unknown"}-${Math.abs(toNumber(entry.quantity))}`)
+    .join(", ");
+
 // Company name: categoryDetails (updates) or company (updatesHistory)
 const getCompanyName = (data) => {
   if (!data) return "";
@@ -759,21 +766,52 @@ function DailyHistoryPage() {
             getId(transfer.productId) === stockProductId &&
             (!stockCategoryId || getId(transfer.categoryId) === stockCategoryId)
           );
-          const transferIn = matchingTransfers
-            .filter((transfer) => getId(transfer.toLocation) === stockLocationId)
-            .reduce((sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0);
-          const transferOut = matchingTransfers
-            .filter((transfer) => getId(transfer.fromLocation) === stockLocationId)
-            .reduce((sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0);
-          const dispatch = movement(["DISPATCH", "CUSTOMER_DELIVERY"], "REMOVE");
+          const transferInRows = matchingTransfers.filter(
+            (transfer) => getId(transfer.toLocation) === stockLocationId
+          );
+          const transferOutRows = matchingTransfers.filter(
+            (transfer) => getId(transfer.fromLocation) === stockLocationId
+          );
+          const transferIn = transferInRows.reduce(
+            (sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0
+          );
+          const transferOut = transferOutRows.reduce(
+            (sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0
+          );
+          const transfer = transferIn - transferOut;
+          const transferDetails = [
+            ...transferInRows.map((item) => ({
+              location: getLocationName(item.fromLocation),
+              quantity: getStockValues(item.values)[fieldName],
+            })),
+            ...transferOutRows.map((item) => ({
+              location: getLocationName(item.toLocation),
+              quantity: getStockValues(item.values)[fieldName],
+            })),
+          ];
+
+          const dispatchEntries = dayHistory.filter((entry) =>
+            ["DISPATCH", "CUSTOMER_DELIVERY"].includes(String(entry.movementType || "").toUpperCase()) &&
+            String(entry.movementDirection || "").toUpperCase() === "REMOVE" &&
+            toNumber(getStockValues(entry.values)[fieldName]) !== 0
+          );
+          const dispatch = dispatchEntries.reduce(
+            (sum, entry) => sum + Math.abs(toNumber(getStockValues(entry.values)[fieldName])), 0
+          );
+          const dispatchDetails = dispatch > 0
+            ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
+            : [];
+
           return {
             fieldName,
             opening: toNumber(openingSnapshot[fieldName]),
             production,
             transferIn,
             transferOut,
-            transfer: transferIn - transferOut,
+            transfer,
+            transferDetails,
             dispatch,
+            dispatchDetails,
             closing: lastDay ? toNumber(closingSnapshot[fieldName]) : toNumber(openingSnapshot[fieldName]),
           };
         });
@@ -1744,9 +1782,25 @@ function DailyHistoryPage() {
                                          {groups.map(([label, key]) => (
                                            <React.Fragment key={`${stock.id}-${key}`}>
                                              <td>{stock.product}</td>
-                                             {fieldNames.map((field) => (
-                                               <td key={`${stock.id}-${key}-${field}`}>{valueFor(stock, field, key)}</td>
-                                             ))}
+                                             {fieldNames.map((field) => {
+                                               const fieldData = stock.fields.find(
+                                                 (item) => String(item.fieldName).toLowerCase().replace(/[^a-z]/g, "") === field
+                                               );
+                                               const amount = valueFor(stock, field, key);
+                                               const details = key === "transfer"
+                                                 ? formatLocationBreakdown(fieldData?.transferDetails || [])
+                                                 : "";
+                                               return (
+                                                 <td key={`${stock.id}-${key}-${field}`}>
+                                                   <div>{amount}</div>
+                                                   {details && (
+                                                     <small style={{ display: "block", marginTop: 4, color: "#64748b", fontSize: 11, whiteSpace: "normal", minWidth: 100 }}>
+                                                       ({details})
+                                                     </small>
+                                                   )}
+                                                 </td>
+                                               );
+                                             })}
                                            </React.Fragment>
                                          ))}
                                        </tr>
@@ -1832,52 +1886,66 @@ function DailyHistoryPage() {
                       <article className="dh-record dh-tone-purple" key={delivery._id}>
                         <div className="dh-record-top">
                           <div className="dh-record-name">
-                            <h4>{delivery.deliveryNo || "Delivery"}</h4>
+                            <h4>Customer Delivery</h4>
                             <div className="dh-record-meta">
                               <span className="dh-badge">{delivery.deliveryStatus || "-"}</span>
-                              <span className="dh-sub">{delivery.customerName || "-"}</span>
+                              <span className="dh-sub">
+                                {delivery.deliveryNo || "-"} · {formatDateKey(delivery.actualDeliveryDate)}
+                              </span>
                             </div>
                           </div>
-                          <span className="dh-time">{formatDateKey(delivery.actualDeliveryDate)}</span>
                         </div>
 
                         <div className="dh-details">
-                          <strong>{delivery.companyId?.companyName || "-"}</strong>
-                          <span>{getLocationName(delivery.orderId?.assignedLocation)}</span>
+                          <strong>
+                            {delivery.companyId?.companyName || delivery.customerName || "-"}
+                          </strong>
                         </div>
 
-                        {(delivery.products || []).map((product) => (
-                          <div className="dh-old" key={product._id || product.productId}>
-                            <p className="dh-remark">
-                              <strong>{product.productName}</strong>
-                              {product.size ? ` (${product.size})` : ""}
-                              {` · ${product.finishedMaterialCategoryName || ""}`}
-                            </p>
-                            <ValueChips data={{
-                              values: {
-                                "Rate Per Piece": product.ratePerPiece,
-                                Amount: product.amount,
-                                ...(product.fields || []).reduce((acc, field) => {
-                                  acc[`${field.fieldName} Ordered`] = field.orderedQuantity;
-                                  acc[`${field.fieldName} Delivered`] = field.deliveredQuantity;
-                                  acc[`${field.fieldName} Pending`] = field.pendingQuantity;
-                                  if (field.stockDeductedQuantity !== undefined) {
-                                    acc[`${field.fieldName} Stock Deducted`] = field.stockDeductedQuantity;
-                                  }
-                                  return acc;
-                                }, {}),
-                              },
-                            }} />
-                          </div>
-                        ))}
+                        {(delivery.products || []).map((product, productIndex) => {
+                          const fields = product.fields || [];
+                          const fieldNames = [...new Set(fields.map((field) => field.fieldName).filter(Boolean))];
 
-                        <ValueChips data={{
-                          values: {
-                            "Tax Amount": delivery.taxAmount ?? 0,
-                            "Delivery Status": delivery.deliveryStatus || "-",
-                          },
-                        }} />
-                        {delivery.remarks && <p className="dh-remark">{delivery.remarks}</p>}
+                          return (
+                            <div className="dh-old" key={product._id || product.productId || productIndex}>
+                              <p className="dh-remark">
+                                <strong>{product.productName || "-"}</strong>
+                                {product.size ? ` (${product.size})` : ""}
+                                {product.finishedMaterialCategoryName
+                                  ? ` · ${product.finishedMaterialCategoryName}`
+                                  : ""}
+                              </p>
+
+                              <div className="dh-table-wrap">
+                                <table className="dh-table">
+                                  <thead>
+                                    <tr>
+                                      <th>Quantity</th>
+                                      {fieldNames.map((fieldName) => (
+                                        <th key={fieldName}>{fieldName}</th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {[
+                                      ["Ordered", "orderedQuantity"],
+                                      ["Delivered", "deliveredQuantity"],
+                                      ["Pending", "pendingQuantity"],
+                                    ].map(([label, key]) => (
+                                      <tr key={key}>
+                                        <th>{label}</th>
+                                        {fieldNames.map((fieldName) => {
+                                          const field = fields.find((item) => item.fieldName === fieldName);
+                                          return <td key={`${key}-${fieldName}`}>{field?.[key] ?? 0}</td>;
+                                        })}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </article>
                     ))}
                   </div>
