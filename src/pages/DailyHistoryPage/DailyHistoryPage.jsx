@@ -743,9 +743,24 @@ function DailyHistoryPage() {
           };
         });
 
+        // Category can be populated directly, nested under productId, or
+        // exposed through a company/category label depending on the API response.
+        const companyValue =
+          stock.categoryId?.name ||
+          stock.category?.name ||
+          stock.productId?.categoryId?.name ||
+          stock.product?.categoryId?.name ||
+          stock.companyName ||
+          stock.productId?.companyName ||
+          stock.company ||
+          stock.productId?.company ||
+          "";
+
         return {
           id: stock._id,
-          company: stock.categoryId?.name || stock.category?.name || "-",
+          company: typeof companyValue === "string"
+            ? companyValue
+            : companyValue?.name || "",
           product: stock.productId?.name || stock.product?.name || "-",
           location: getLocationName(stock.locationId || stock.location),
           fields,
@@ -1635,10 +1650,17 @@ function DailyHistoryPage() {
                         </div>
                         {(() => {
                           const rows = finishedMaterialStockReport.filter((stock) => {
-                            const company = String(stock.company || "").toLowerCase().replace(/[\\s_-]/g, "");
+                            const company = String(stock.company || "")
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]/g, "");
+                            const isMcity = company.includes("mcity");
+                            const isOtherCompany =
+                              company.includes("othercompany") ||
+                              company.includes("otherscompany") ||
+                              company.includes("other");
                             return activeFinishedCompany === "mcity"
-                              ? company.includes("mcity")
-                              : !company.includes("mcity");
+                              ? isMcity
+                              : isOtherCompany;
                           });
                           return rows.length === 0 ? (
                           <EmptyState text={`No ${activeFinishedCompany === "mcity" ? "M CITY" : "OTHERS COMPANY"} finished material products found for this date and location`} />
