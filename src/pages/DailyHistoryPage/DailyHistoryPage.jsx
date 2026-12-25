@@ -320,6 +320,222 @@ const getProductText = (product) =>
     .filter(Boolean)
     .join("\n");
 
+
+
+// Reusable date-specific stock calculations for PDF exports.
+function buildOpeningStockReportForDate({ openingStocks, stockTransfers, dateKey, locationId }) {
+
+    if (!dateKey) return [];
+
+    return openingStocks
+      .filter((stock) => locationId === "all" ||
+        getId(stock.locationId || stock.location) === locationId)
+      .filter((stock) => stock.type !== "finished_material")
+      .map((stock) => {
+        const stockHistory = [...(stock.stockHistory || [])]
+          .filter((entry) => getStockHistoryDate(entry))
+          .sort((a, b) => new Date(a.movementDate || a.date || a.createdAt) - new Date(b.movementDate || b.date || b.createdAt));
+        const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === dateKey);
+        const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < dateKey);
+        const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > dateKey);
+        const opening = priorHistory.length
+          ? toNumber(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock?.quantity)
+          : dayHistory.length
+            ? toNumber(dayHistory[0].oldStock ?? dayHistory[0].beforeStock?.quantity)
+            : nextHistory
+              ? toNumber(nextHistory.oldStock ?? nextHistory.beforeStock?.quantity)
+              : 0;
+
+        const sumBy = (predicate) => dayHistory.reduce((sum, entry) => {
+          if (!predicate(entry)) return sum;
+          const before = toNumber(entry.oldStock ?? entry.beforeStock?.quantity);
+          const after = toNumber(entry.newStock ?? entry.afterStock?.quantity);
+          return sum + Math.abs(toNumber(entry.quantity) || (after - before));
+        }, 0);
+
+        const purchase = sumBy((entry) =>
+          ["PURCHASE", "OPENING_STOCK", "STOCK_IN", "ADD"].includes(String(entry.movementType || "").toUpperCase()) &&
+          String(entry.referenceType || "").toLowerCase() !== "stocktransfer"
+        );
+        const used = sumBy((entry) =>
+          ["CONSUMPTION", "USED", "STOCK_OUT", "REMOVE"].includes(String(entry.movementType || "").toUpperCase())
+        );
+        const closing = dayHistory.length
+          ? toNumber(dayHistory[dayHistory.length - 1].newStock ?? dayHistory[dayHistory.length - 1].afterStock?.quantity)
+          : opening;
+
+        const transferRows = stockTransfers.filter((transfer) =>
+          String(transfer.itemType) === String(stock.type) &&
+          getId(transfer.referenceId) === getId(stock.referenceId) &&
+          (stock.type !== "item" || getId(transfer.category) === getId(stock.category)) &&
+          formatDateKey(transfer.transferDate || transfer.createdAt) === dateKey
+        );
+        const locationId = getId(stock.locationId || stock.location);
+        const transferIn = transferRows.filter((t) => getId(t.toLocation) === locationId)
+          .reduce((sum, t) => sum + toNumber(t.quantity) + (t.pieces || []).reduce((n, piece) => n + toNumber(piece.count), 0), 0);
+        const transferOut = transferRows.filter((t) => getId(t.fromLocation) === locationId)
+          .reduce((sum, t) => sum + toNumber(t.quantity) + (t.pieces || []).reduce((n, piece) => n + toNumber(piece.count), 0), 0);
+
+        return {
+          id: stock._id,
+          type: stock.type || stock.itemType || "-",
+          category: stock.category || stock.categoryId || null,
+          name: getStockReferenceName(stock),
+          location: getLocationName(stock.locationId || stock.location),
+          unit: stock.unit || "",
+          opening, purchase, transferIn, transferOut, used, closing,
+          pieces: stock.pieces || [],
+        };
+      });
+}
+
+function buildFinishedMaterialStockReportForDate({ finishedMaterialStocks, stockTransfers, dateKey, locationId, history: dailyHistory }) {
+
+    if (!dateKey) return [];
+
+    return finishedMaterialStocks
+      .filter((stock) => locationId === "all" ||
+        getId(stock.locationId || stock.location) === locationId)
+      .map((stock) => {
+        const stockHistory = [...(stock.stockHistory || [])]
+          .filter((entry) => getStockHistoryDate(entry))
+          .sort((a, b) => new Date(a.date || a.createdAt) - new Date(b.date || b.createdAt));
+        const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === dateKey);
+        const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < dateKey);
+        const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > dateKey);
+        const firstDay = dayHistory[0];
+        const lastDay = dayHistory[dayHistory.length - 1];
+        const openingSnapshot = priorHistory.length
+          ? getSnapshotValues(priorHistory[priorHistory.length - 1].afterStock)
+          : firstDay ? getSnapshotValues(firstDay.beforeStock)
+            : nextHistory ? getSnapshotValues(nextHistory.beforeStock) : {};
+        const closingSnapshot = lastDay ? getSnapshotValues(lastDay.afterStock) : openingSnapshot;
+        const currentValues = getStockValues(stock.values);
+        const allFieldNames = new Set([
+          ...Object.keys(currentValues),
+          ...Object.keys(openingSnapshot),
+          ...Object.keys(closingSnapshot),
+          ...stockTransfers
+            .filter((transfer) =>
+              transfer.itemType === "finished_material" &&
+              formatDateKey(transfer.transferDate || transfer.createdAt) === dateKey &&
+              getId(transfer.productId) === getId(stock.productId || stock.product) &&
+              getId(transfer.categoryId) === getId(stock.categoryId || stock.category)
+            )
+            .flatMap((transfer) => Object.keys(getStockValues(transfer.values))),
+          ...stockHistory.flatMap((entry) => [
+            ...Object.keys(getStockValues(entry.values)),
+            ...Object.keys(getSnapshotValues(entry.beforeStock)),
+            ...Object.keys(getSnapshotValues(entry.afterStock)),
+          ]),
+        ]);
+
+        const fields = [...allFieldNames].map((fieldName) => {
+          const movement = (types, direction) => dayHistory.reduce((sum, entry) => {
+            const type = String(entry.movementType || "").toUpperCase();
+            const entryDirection = String(entry.movementDirection || "").toUpperCase();
+            if (!types.includes(type) || (direction && entryDirection !== direction)) return sum;
+            return sum + toNumber(getStockValues(entry.values)[fieldName]);
+          }, 0);
+          // Production report must show the final saved production quantity
+          // from DailyHistory.updates, not the stockHistory audit deltas.
+          // Edit audit entries can contain REMOVE values (e.g. -5) even when
+          // the final production value is zero.
+          const stockLocationId = getId(stock.locationId || stock.location);
+          const stockProductId = getId(stock.productId || stock.product);
+          const stockCategoryId = getId(stock.categoryId || stock.category);
+          const production = (dailyHistory?.updates || []).reduce((sum, update) => {
+            if (update.type !== "production") return sum;
+            if (getId(update.locationId) !== stockLocationId) return sum;
+            const data = update.data || {};
+            if (getId(data.productId) !== stockProductId) return sum;
+            if (stockCategoryId && getId(data.categoryId) !== stockCategoryId) return sum;
+            return sum + toNumber(getStockValues(data.values)[fieldName]);
+          }, 0);
+          // Calculate finished-material transfers from Stock Transfer API.
+          // This captures transfers by their actual source/destination locations,
+          // even when the destination stockHistory has no TRANSFER_IN entry.
+          const matchingTransfers = stockTransfers.filter((transfer) =>
+            transfer.itemType === "finished_material" &&
+            formatDateKey(transfer.transferDate || transfer.createdAt) === dateKey &&
+            getId(transfer.productId) === stockProductId &&
+            (!stockCategoryId || getId(transfer.categoryId) === stockCategoryId)
+          );
+          const transferInRows = matchingTransfers.filter(
+            (transfer) => getId(transfer.toLocation) === stockLocationId
+          );
+          const transferOutRows = matchingTransfers.filter(
+            (transfer) => getId(transfer.fromLocation) === stockLocationId
+          );
+          const transferIn = transferInRows.reduce(
+            (sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0
+          );
+          const transferOut = transferOutRows.reduce(
+            (sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0
+          );
+          const transfer = transferIn - transferOut;
+          const transferDetails = [
+            ...transferInRows.map((item) => ({
+              location: getLocationName(item.fromLocation),
+              quantity: getStockValues(item.values)[fieldName],
+            })),
+            ...transferOutRows.map((item) => ({
+              location: getLocationName(item.toLocation),
+              quantity: getStockValues(item.values)[fieldName],
+            })),
+          ];
+
+          const dispatchEntries = dayHistory.filter((entry) =>
+            ["DISPATCH", "CUSTOMER_DELIVERY"].includes(String(entry.movementType || "").toUpperCase()) &&
+            String(entry.movementDirection || "").toUpperCase() === "REMOVE" &&
+            toNumber(getStockValues(entry.values)[fieldName]) !== 0
+          );
+          const dispatch = dispatchEntries.reduce(
+            (sum, entry) => sum + Math.abs(toNumber(getStockValues(entry.values)[fieldName])), 0
+          );
+          const dispatchDetails = dispatch > 0
+            ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
+            : [];
+
+          return {
+            fieldName,
+            opening: toNumber(openingSnapshot[fieldName]),
+            production,
+            transferIn,
+            transferOut,
+            transfer,
+            transferDetails,
+            dispatch,
+            dispatchDetails,
+            closing: lastDay ? toNumber(closingSnapshot[fieldName]) : toNumber(openingSnapshot[fieldName]),
+          };
+        });
+
+        // Category can be populated directly, nested under productId, or
+        // exposed through a company/category label depending on the API response.
+        const companyValue =
+          stock.categoryId?.name ||
+          stock.category?.name ||
+          stock.productId?.categoryId?.name ||
+          stock.product?.categoryId?.name ||
+          stock.companyName ||
+          stock.productId?.companyName ||
+          stock.company ||
+          stock.productId?.company ||
+          "";
+
+        return {
+          id: stock._id,
+          company: typeof companyValue === "string"
+            ? companyValue
+            : companyValue?.name || "",
+          product: stock.productId?.name || stock.product?.name || "-",
+          location: getLocationName(stock.locationId || stock.location),
+          fields,
+        };
+      });
+}
+
 /* ========================================================= */
 /* SMALL UI PIECES                                            */
 /* ========================================================= */
@@ -638,7 +854,7 @@ function DailyHistoryPage() {
         getId(stock.locationId || stock.location) === selectedLocationId)
       .filter((stock) => stock.type !== "finished_material")
       .map((stock) => {
-        const history = [...(stock.stockHistory || [])]
+        const stockHistory = [...(stock.stockHistory || [])]
           .filter((entry) => getStockHistoryDate(entry))
           .sort((a, b) => new Date(a.movementDate || a.date || a.createdAt) - new Date(b.movementDate || b.date || b.createdAt));
         const dayHistory = history.filter((entry) => getStockHistoryDate(entry) === selectedDate);
@@ -702,7 +918,7 @@ function DailyHistoryPage() {
       .filter((stock) => selectedLocationId === "all" ||
         getId(stock.locationId || stock.location) === selectedLocationId)
       .map((stock) => {
-        const history = [...(stock.stockHistory || [])]
+        const stockHistory = [...(stock.stockHistory || [])]
           .filter((entry) => getStockHistoryDate(entry))
           .sort((a, b) => new Date(a.date || a.createdAt) - new Date(b.date || b.createdAt));
         const dayHistory = history.filter((entry) => getStockHistoryDate(entry) === selectedDate);
@@ -728,7 +944,7 @@ function DailyHistoryPage() {
               getId(transfer.categoryId) === getId(stock.categoryId || stock.category)
             )
             .flatMap((transfer) => Object.keys(getStockValues(transfer.values))),
-          ...history.flatMap((entry) => [
+          ...stockHistory.flatMap((entry) => [
             ...Object.keys(getStockValues(entry.values)),
             ...Object.keys(getSnapshotValues(entry.beforeStock)),
             ...Object.keys(getSnapshotValues(entry.afterStock)),
@@ -918,7 +1134,7 @@ function DailyHistoryPage() {
   const buildPdfDay = (dateKey, forcedLocationId) => {
     const activeLocationId = forcedLocationId || selectedLocationId;
     const matchesLocation = (value) =>
-      !forcedLocationId || getId(value) === forcedLocationId;
+      activeLocationId === "all" || getId(value) === activeLocationId;
 
     const history = dailyHistories.find(
       (item) => formatDateKey(item.date) === dateKey
@@ -932,6 +1148,12 @@ function DailyHistoryPage() {
     return {
       dateKey,
       title: formatFullDate(history?.date || dateKey),
+      openingStockRows: buildOpeningStockReportForDate({
+        openingStocks, stockTransfers, dateKey, locationId: activeLocationId,
+      }),
+      finishedMaterialRows: buildFinishedMaterialStockReportForDate({
+        finishedMaterialStocks, stockTransfers, dateKey, locationId: activeLocationId, history,
+      }),
 
       attendance: getAttendanceRecords(attendanceWeeks, dateKey, activeLocationId).map(
         (record) => [
