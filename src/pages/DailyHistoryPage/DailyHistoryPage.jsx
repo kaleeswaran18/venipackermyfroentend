@@ -1038,49 +1038,76 @@ function DailyHistoryPage() {
             0
           );
 
-          console.groupCollapsed(
-            `[DISPATCH DEBUG] ${getName(stock.productId || stock.product)} | ` +
-            `${getLocationName(stock.locationId || stock.location)} | ${fieldName} | ${selectedDate}`
-          );
-          console.log("Stock ID:", stock._id);
-          console.log("Product ID:", getId(stock.productId || stock.product));
-          console.log("Location ID:", getId(stock.locationId || stock.location));
-          console.log("Selected date:", selectedDate);
-          console.log("Field:", fieldName);
+          // Debug only this exact record: V1 + Other Company + WOODEN BOX-29*29*22.
+          const debugProductName = String(
+            stock.productId?.name || stock.product?.name || ""
+          ).trim().toLowerCase();
+          const debugLocationName = String(
+            stock.locationId?.name || stock.location?.name || ""
+          ).trim().toLowerCase();
+          const debugCompanyName = String(
+            stock.categoryId?.name ||
+            stock.category?.name ||
+            stock.productId?.categoryId?.name ||
+            stock.product?.categoryId?.name ||
+            stock.companyName ||
+            stock.productId?.companyName ||
+            stock.company ||
+            stock.productId?.company ||
+            ""
+          ).trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 
-          // Show ALL movements for this field on the selected date, including
-          // entries that did not pass the dispatch filter.
-          console.table(
-            dayHistory.map((entry) => ({
-              historyId: entry._id,
-              date: entry.movementDate || entry.date || entry.createdAt,
-              movementType: entry.movementType,
-              direction: entry.movementDirection,
-              fieldQuantity: getStockValues(entry.values)[fieldName] ?? 0,
-              referenceId: getId(entry.referenceId),
-              referenceType: entry.referenceType,
-              remark: entry.remark || entry.description || "",
-            }))
-          );
+          const isTargetDispatchDebug =
+            debugLocationName === "v1" &&
+            debugProductName === "wooden box-29*29*22" &&
+            (debugCompanyName.includes("othercompany") ||
+              debugCompanyName.includes("otherscompany") ||
+              debugCompanyName === "other");
 
-          console.log("Matched dispatch entries:", dispatchEntries.length);
-          console.table(
-            dispatchEntries.map((entry) => ({
-              historyId: entry._id,
-              date: entry.movementDate || entry.date || entry.createdAt,
-              movementType: entry.movementType,
-              direction: entry.movementDirection,
-              quantity: getStockValues(entry.values)[fieldName],
-              absoluteQuantity: Math.abs(
-                toNumber(getStockValues(entry.values)[fieldName])
-              ),
-              referenceId: getId(entry.referenceId),
-              referenceType: entry.referenceType,
-              remark: entry.remark || entry.description || "",
-            }))
-          );
-          console.log("TOTAL DISPATCH:", dispatch);
-          console.groupEnd();
+          if (isTargetDispatchDebug) {
+            console.groupCollapsed(
+              `[V1 OTHER COMPANY DISPATCH DEBUG] ${getName(stock.productId || stock.product)} | ${fieldName} | ${selectedDate}`
+            );
+            console.log("Stock ID:", stock._id);
+            console.log("Product ID:", getId(stock.productId || stock.product));
+            console.log("Location ID:", getId(stock.locationId || stock.location));
+            console.log("Selected date:", selectedDate);
+            console.log("Company:", debugCompanyName);
+            console.log("Field:", fieldName);
+
+            // Show all movements for this target product/field on the selected date.
+            console.table(
+              dayHistory.map((entry) => ({
+                historyId: entry._id,
+                date: entry.movementDate || entry.date || entry.createdAt,
+                movementType: entry.movementType,
+                direction: entry.movementDirection,
+                fieldQuantity: getStockValues(entry.values)[fieldName] ?? 0,
+                referenceId: getId(entry.referenceId),
+                referenceType: entry.referenceType,
+                remark: entry.remark || entry.description || "",
+              }))
+            );
+
+            console.log("Matched dispatch entries:", dispatchEntries.length);
+            console.table(
+              dispatchEntries.map((entry) => ({
+                historyId: entry._id,
+                date: entry.movementDate || entry.date || entry.createdAt,
+                movementType: entry.movementType,
+                direction: entry.movementDirection,
+                quantity: getStockValues(entry.values)[fieldName],
+                absoluteQuantity: Math.abs(
+                  toNumber(getStockValues(entry.values)[fieldName])
+                ),
+                referenceId: getId(entry.referenceId),
+                referenceType: entry.referenceType,
+                remark: entry.remark || entry.description || "",
+              }))
+            );
+            console.log("TOTAL DISPATCH:", dispatch);
+            console.groupEnd();
+          }
 
           const dispatchDetails = dispatch > 0
             ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
