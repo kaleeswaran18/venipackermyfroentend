@@ -713,6 +713,14 @@ function DailyHistoryPage() {
           ...Object.keys(currentValues),
           ...Object.keys(openingSnapshot),
           ...Object.keys(closingSnapshot),
+          ...stockTransfers
+            .filter((transfer) =>
+              transfer.itemType === "finished_material" &&
+              formatDateKey(transfer.transferDate || transfer.createdAt) === selectedDate &&
+              getId(transfer.productId) === getId(stock.productId || stock.product) &&
+              getId(transfer.categoryId) === getId(stock.categoryId || stock.category)
+            )
+            .flatMap((transfer) => Object.keys(getStockValues(transfer.values))),
           ...history.flatMap((entry) => [
             ...Object.keys(getStockValues(entry.values)),
             ...Object.keys(getSnapshotValues(entry.beforeStock)),
@@ -742,8 +750,21 @@ function DailyHistoryPage() {
             if (stockCategoryId && getId(data.categoryId) !== stockCategoryId) return sum;
             return sum + toNumber(getStockValues(data.values)[fieldName]);
           }, 0);
-          const transferIn = movement(["TRANSFER_IN"], "ADD");
-          const transferOut = movement(["TRANSFER_OUT"], "REMOVE");
+          // Calculate finished-material transfers from Stock Transfer API.
+          // This captures transfers by their actual source/destination locations,
+          // even when the destination stockHistory has no TRANSFER_IN entry.
+          const matchingTransfers = stockTransfers.filter((transfer) =>
+            transfer.itemType === "finished_material" &&
+            formatDateKey(transfer.transferDate || transfer.createdAt) === selectedDate &&
+            getId(transfer.productId) === stockProductId &&
+            (!stockCategoryId || getId(transfer.categoryId) === stockCategoryId)
+          );
+          const transferIn = matchingTransfers
+            .filter((transfer) => getId(transfer.toLocation) === stockLocationId)
+            .reduce((sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0);
+          const transferOut = matchingTransfers
+            .filter((transfer) => getId(transfer.fromLocation) === stockLocationId)
+            .reduce((sum, transfer) => sum + toNumber(getStockValues(transfer.values)[fieldName]), 0);
           const dispatch = movement(["DISPATCH", "CUSTOMER_DELIVERY"], "REMOVE");
           return {
             fieldName,
@@ -780,7 +801,7 @@ function DailyHistoryPage() {
           fields,
         };
       });
-  }, [finishedMaterialStocks, selectedDate, selectedLocationId, selectedHistory]);
+  }, [finishedMaterialStocks, stockTransfers, selectedDate, selectedLocationId, selectedHistory]);
 
   const scrollStrip = (direction) => {
     stripRef.current?.scrollBy({
