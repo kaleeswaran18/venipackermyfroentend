@@ -738,6 +738,7 @@ function DailyHistoryPage() {
             production,
             transferIn,
             transferOut,
+            transfer: transferIn - transferOut,
             dispatch,
             closing: lastDay ? toNumber(closingSnapshot[fieldName]) : toNumber(openingSnapshot[fieldName]),
           };
@@ -1671,30 +1672,31 @@ function DailyHistoryPage() {
                                const groups = [
                                  ["Opening Stock", "opening"],
                                  ["Production", "production"],
-                                 ["Stock Transfer In", "transferIn"],
-                                 ["Stock Transfer Out", "transferOut"],
+                                 ["Stock Transfer", "transfer"],
                                  ["Dispatch", "dispatch"],
                                  ["Closing Stock", "closing"],
                                ];
+                               const valueFor = (stock, fieldName, key) => {
+                                 const field = stock.fields.find(
+                                   (item) => String(item.fieldName).toLowerCase().replace(/[^a-z]/g, "") === fieldName
+                                 );
+                                 return toNumber(field?.[key]);
+                               };
                                const totalFor = (fieldName, key) =>
-                                 rows.reduce((sum, stock) => {
-                                   const field = stock.fields.find(
-                                     (item) => String(item.fieldName).toLowerCase().replace(/[^a-z]/g, "") === fieldName
-                                   );
-                                   return sum + toNumber(field?.[key]);
-                                 }, 0);
+                                 rows.reduce((sum, stock) => sum + valueFor(stock, fieldName, key), 0);
 
                                return (
                                  <table className="dh-table">
                                    <thead>
                                      <tr>
                                        {groups.map(([label]) => (
-                                         <th key={label} colSpan={3} style={{ textAlign: "center" }}>{label}</th>
+                                         <th key={label} colSpan={4} style={{ textAlign: "center" }}>{label}</th>
                                        ))}
                                      </tr>
                                      <tr>
                                        {groups.map(([label, key]) => (
                                          <React.Fragment key={key}>
+                                           <th>Size</th>
                                            {fieldNames.map((field) => (
                                              <th key={`${key}-${field}`}>{formatLabel(field)}</th>
                                            ))}
@@ -1703,11 +1705,24 @@ function DailyHistoryPage() {
                                      </tr>
                                    </thead>
                                    <tbody>
+                                     {rows.map((stock) => (
+                                       <tr key={stock.id}>
+                                         {groups.map(([label, key]) => (
+                                           <React.Fragment key={`${stock.id}-${key}`}>
+                                             <td>{stock.product}</td>
+                                             {fieldNames.map((field) => (
+                                               <td key={`${stock.id}-${key}-${field}`}>{valueFor(stock, field, key)}</td>
+                                             ))}
+                                           </React.Fragment>
+                                         ))}
+                                       </tr>
+                                     ))}
                                      <tr>
                                        {groups.map(([label, key]) => (
-                                         <React.Fragment key={key}>
+                                         <React.Fragment key={`total-${key}`}>
+                                           <th>TOTAL</th>
                                            {fieldNames.map((field) => (
-                                             <td key={`${key}-${field}`}>{totalFor(field, key)}</td>
+                                             <th key={`total-${key}-${field}`}>{totalFor(field, key)}</th>
                                            ))}
                                          </React.Fragment>
                                        ))}
