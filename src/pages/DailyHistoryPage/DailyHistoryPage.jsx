@@ -1040,12 +1040,12 @@ function DailyHistoryPage() {
 
           console.groupCollapsed(
             `[DISPATCH DEBUG] ${getName(stock.productId || stock.product)} | ` +
-            `${getLocationName(stock.locationId || stock.location)} | ${fieldName} | ${dateKey}`
+            `${getLocationName(stock.locationId || stock.location)} | ${fieldName} | ${selectedDate}`
           );
           console.log("Stock ID:", stock._id);
           console.log("Product ID:", getId(stock.productId || stock.product));
           console.log("Location ID:", getId(stock.locationId || stock.location));
-          console.log("Selected date:", dateKey);
+          console.log("Selected date:", selectedDate);
           console.log("Field:", fieldName);
 
           // Show ALL movements for this field on the selected date, including
