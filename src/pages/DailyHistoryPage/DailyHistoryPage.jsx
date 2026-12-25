@@ -1623,14 +1623,14 @@ function DailyHistoryPage() {
                             onClick={() => setActiveFinishedCompany("mcity")}
                             className={`dh-filter ${activeFinishedCompany === "mcity" ? "active" : ""}`}
                           >
-                            Mcity
+                            M CITY
                           </button>
                           <button
                             type="button"
                             onClick={() => setActiveFinishedCompany("othercompany")}
                             className={`dh-filter ${activeFinishedCompany === "othercompany" ? "active" : ""}`}
                           >
-                            Other Company
+                            OTHERS COMPANY
                           </button>
                         </div>
                         {(() => {
@@ -1641,7 +1641,7 @@ function DailyHistoryPage() {
                               : !company.includes("mcity");
                           });
                           return rows.length === 0 ? (
-                          <EmptyState text={`No ${activeFinishedCompany === "mcity" ? "Mcity" : "Other Company"} finished material products found for this date and location`} />
+                          <EmptyState text={`No ${activeFinishedCompany === "mcity" ? "M CITY" : "OTHERS COMPANY"} finished material products found for this date and location`} />
                           ) : (
                           <div style={{ overflowX: "auto" }}>
                             <table className="dh-table">
