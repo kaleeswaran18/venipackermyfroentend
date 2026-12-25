@@ -857,9 +857,9 @@ function DailyHistoryPage() {
         const stockHistory = [...(stock.stockHistory || [])]
           .filter((entry) => getStockHistoryDate(entry))
           .sort((a, b) => new Date(a.movementDate || a.date || a.createdAt) - new Date(b.movementDate || b.date || b.createdAt));
-        const dayHistory = history.filter((entry) => getStockHistoryDate(entry) === selectedDate);
-        const priorHistory = history.filter((entry) => getStockHistoryDate(entry) < selectedDate);
-        const nextHistory = history.find((entry) => getStockHistoryDate(entry) > selectedDate);
+        const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === selectedDate);
+        const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < selectedDate);
+        const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > selectedDate);
         const opening = priorHistory.length
           ? toNumber(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock?.quantity)
           : dayHistory.length
@@ -921,9 +921,9 @@ function DailyHistoryPage() {
         const stockHistory = [...(stock.stockHistory || [])]
           .filter((entry) => getStockHistoryDate(entry))
           .sort((a, b) => new Date(a.date || a.createdAt) - new Date(b.date || b.createdAt));
-        const dayHistory = history.filter((entry) => getStockHistoryDate(entry) === selectedDate);
-        const priorHistory = history.filter((entry) => getStockHistoryDate(entry) < selectedDate);
-        const nextHistory = history.find((entry) => getStockHistoryDate(entry) > selectedDate);
+        const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === selectedDate);
+        const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < selectedDate);
+        const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > selectedDate);
         const firstDay = dayHistory[0];
         const lastDay = dayHistory[dayHistory.length - 1];
         const openingSnapshot = priorHistory.length
