@@ -493,6 +493,22 @@ function buildFinishedMaterialStockReportForDate({ finishedMaterialStocks, stock
           const dispatch = dispatchEntries.reduce(
             (sum, entry) => sum + Math.abs(toNumber(getStockValues(entry.values)[fieldName])), 0
           );
+          console.log("PRODUCT:", stock.productId?.name);
+console.log("LOCATION:", stock.locationId?.name);
+console.log("FIELD:", fieldName);
+
+console.table(
+  dispatchEntries.map((entry) => ({
+    date: entry.movementDate || entry.date || entry.createdAt,
+    movementType: entry.movementType,
+    direction: entry.movementDirection,
+    quantity: getStockValues(entry.values)[fieldName],
+    referenceId: entry.referenceId,
+    remark: entry.remark,
+  }))
+);
+
+console.log("TOTAL DISPATCH:", dispatch);
           const dispatchDetails = dispatch > 0
             ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
             : [];
@@ -1006,14 +1022,66 @@ function DailyHistoryPage() {
             })),
           ];
 
+          // DISPATCH DEBUG: inspect every movement for this product/location/field
+          // so an unexpected extra quantity can be traced to its exact history entry.
           const dispatchEntries = dayHistory.filter((entry) =>
-            ["DISPATCH", "CUSTOMER_DELIVERY"].includes(String(entry.movementType || "").toUpperCase()) &&
+            ["DISPATCH", "CUSTOMER_DELIVERY"].includes(
+              String(entry.movementType || "").toUpperCase()
+            ) &&
             String(entry.movementDirection || "").toUpperCase() === "REMOVE" &&
             toNumber(getStockValues(entry.values)[fieldName]) !== 0
           );
+
           const dispatch = dispatchEntries.reduce(
-            (sum, entry) => sum + Math.abs(toNumber(getStockValues(entry.values)[fieldName])), 0
+            (sum, entry) =>
+              sum + Math.abs(toNumber(getStockValues(entry.values)[fieldName])),
+            0
           );
+
+          console.groupCollapsed(
+            `[DISPATCH DEBUG] ${getName(stock.productId || stock.product)} | ` +
+            `${getLocationName(stock.locationId || stock.location)} | ${fieldName} | ${dateKey}`
+          );
+          console.log("Stock ID:", stock._id);
+          console.log("Product ID:", getId(stock.productId || stock.product));
+          console.log("Location ID:", getId(stock.locationId || stock.location));
+          console.log("Selected date:", dateKey);
+          console.log("Field:", fieldName);
+
+          // Show ALL movements for this field on the selected date, including
+          // entries that did not pass the dispatch filter.
+          console.table(
+            dayHistory.map((entry) => ({
+              historyId: entry._id,
+              date: entry.movementDate || entry.date || entry.createdAt,
+              movementType: entry.movementType,
+              direction: entry.movementDirection,
+              fieldQuantity: getStockValues(entry.values)[fieldName] ?? 0,
+              referenceId: getId(entry.referenceId),
+              referenceType: entry.referenceType,
+              remark: entry.remark || entry.description || "",
+            }))
+          );
+
+          console.log("Matched dispatch entries:", dispatchEntries.length);
+          console.table(
+            dispatchEntries.map((entry) => ({
+              historyId: entry._id,
+              date: entry.movementDate || entry.date || entry.createdAt,
+              movementType: entry.movementType,
+              direction: entry.movementDirection,
+              quantity: getStockValues(entry.values)[fieldName],
+              absoluteQuantity: Math.abs(
+                toNumber(getStockValues(entry.values)[fieldName])
+              ),
+              referenceId: getId(entry.referenceId),
+              referenceType: entry.referenceType,
+              remark: entry.remark || entry.description || "",
+            }))
+          );
+          console.log("TOTAL DISPATCH:", dispatch);
+          console.groupEnd();
+
           const dispatchDetails = dispatch > 0
             ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
             : [];
