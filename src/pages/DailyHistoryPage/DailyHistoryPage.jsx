@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Users,
@@ -416,6 +416,9 @@ function DailyHistoryPage() {
   const [stockTransfers, setStockTransfers] = useState([]);
   const [stockReportLoading, setStockReportLoading] = useState(false);
   const [stockReportError, setStockReportError] = useState("");
+  const [activeStockTab, setActiveStockTab] = useState("finished_material");
+  const [activeOverallType, setActiveOverallType] = useState("item");
+  const [activeItemCategory, setActiveItemCategory] = useState("new");
   const [moduleLoading, setModuleLoading] = useState(false);
   const [moduleError, setModuleError] = useState("");
 
@@ -1596,129 +1599,104 @@ function DailyHistoryPage() {
                 count={`${openingStockReport.length + finishedMaterialStockReport.length} Records`}
               >
                 {stockReportLoading ? (
-                  <EmptyState text="Loading overall stock..." />
+                  <EmptyState text="Loading stock report..." />
                 ) : stockReportError ? (
                   <EmptyState text={stockReportError} />
-                ) : openingStockReport.length === 0 && finishedMaterialStockReport.length === 0 ? (
-                  <EmptyState text="No stock records found for this date and location" />
                 ) : (
                   <>
-                    <div className="dh-table-wrap" style={{ marginBottom: 18 }}>
-                      <h4 style={{ padding: "12px 14px 0" }}>Finished Material Daily Report</h4>
-                      {finishedMaterialStockReport.length === 0 ? (
-                        <EmptyState text="No finished material products found" />
-                      ) : (
-                        <div style={{ overflowX: "auto" }}>
-                          <table className="dh-table">
-                            <thead>
-                              <tr>
-                                <th colSpan="3" style={{ textAlign: "center" }}>Product</th>
-                                <th colSpan={1 + [...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))].length} style={{ textAlign: "center" }}>Opening Stock</th>
-                                <th colSpan={1 + [...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))].length} style={{ textAlign: "center" }}>Production</th>
-                                <th colSpan={2 * (1 + [...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))].length)} style={{ textAlign: "center" }}>Stock Transfer (In / Out)</th>
-                                <th colSpan={1 + [...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))].length} style={{ textAlign: "center" }}>Dispatch</th>
-                                <th colSpan={1 + [...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))].length} style={{ textAlign: "center" }}>Closing Stock</th>
-                              </tr>
-                              <tr>
-                                <th>Company</th><th>Product</th><th>Location</th>
-                                {["Opening", "Production", "Transfer In", "Transfer Out", "Dispatch", "Closing"].map((group) => (
-                                  <>
-                                    <th>Size</th>
-                                    {[...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))].map((field) => (
-                                      <th key={`${group}-${field}`}>{formatLabel(field)}</th>
-                                    ))}
-                                  </>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {finishedMaterialStockReport.map((stock) => {
-                                const fieldNames = [...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))];
-                                const valuesFor = (field, key) => stock.fields.find((v) => v.fieldName === field)?.[key] || 0;
-                                const groupCells = (key) => (
-                                  <>
-                                    <td>{stock.product}</td>
-                                    {fieldNames.map((field) => <td key={`${stock.id}-${key}-${field}`}>{valuesFor(field, key)}</td>)}
-                                  </>
-                                );
-                                return (
-                                  <tr key={stock.id}>
-                                    <td>{stock.company}</td><td>{stock.product}</td><td>{stock.location}</td>
-                                    {groupCells("opening")}
-                                    {groupCells("production")}
-                                    {groupCells("transferIn")}
-                                    {groupCells("transferOut")}
-                                    {groupCells("dispatch")}
-                                    {groupCells("closing")}
-                                  </tr>
-                                );
-                              })}
-                              <tr>
-                                <th colSpan="3">TOTAL</th>
-                                {["opening", "production", "transferIn", "transferOut", "dispatch", "closing"].map((key) => (
-                                  <>
-                                    <th>-</th>
-                                    {[...new Set(finishedMaterialStockReport.flatMap((s) => s.fields.map((f) => f.fieldName)))].map((field) => (
-                                      <th key={`${key}-${field}`}>
-                                        {finishedMaterialStockReport.reduce((sum, stock) => sum + toNumber(stock.fields.find((v) => v.fieldName === field)?.[key]), 0)}
-                                      </th>
-                                    ))}
-                                  </>
-                                ))}
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: "12px 14px 16px" }}>
+                      <button type="button" onClick={() => setActiveStockTab("finished_material")} className={`dh-filter ${activeStockTab === "finished_material" ? "active" : ""}`}>
+                        Finished Material
+                      </button>
+                      <button type="button" onClick={() => setActiveStockTab("overall_stock")} className={`dh-filter ${activeStockTab === "overall_stock" ? "active" : ""}`}>
+                        Overall Stock
+                      </button>
                     </div>
 
-                    <div className="dh-table-wrap">
-                      <h4 style={{ padding: "12px 14px 0" }}>Overall Stock Daily Report (Items / Nails / Consumables)</h4>
-                      {openingStockReport.length === 0 ? (
-                        <EmptyState text="No item, nail or consumable stock found" />
-                      ) : (
-                        <div style={{ overflowX: "auto" }}>
-                          <table className="dh-table">
-                            <thead>
-                              <tr>
-                                <th colSpan="4" style={{ textAlign: "center" }}>Stock Details</th>
-                                <th colSpan="1" style={{ textAlign: "center" }}>Opening Stock</th>
-                                <th colSpan="1" style={{ textAlign: "center" }}>Purchase / Stock In</th>
-                                <th colSpan="2" style={{ textAlign: "center" }}>Stock Transfer</th>
-                                <th colSpan="1" style={{ textAlign: "center" }}>Used / Consumption</th>
-                                <th colSpan="1" style={{ textAlign: "center" }}>Closing Stock</th>
-                              </tr>
-                              <tr>
-                                <th>Type</th><th>Category</th><th>Item</th><th>Location</th>
-                                <th>Qty</th><th>Qty</th><th>Transfer In</th><th>Transfer Out</th><th>Qty</th><th>Qty</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {openingStockReport.map((stock) => (
-                                <tr key={stock.id}>
-                                  <td>{formatLabel(stock.type)}</td>
-                                  <td>{getName(stock.category) === "—" ? (stock.type === "item" ? "Item" : "-") : getName(stock.category)}</td>
-                                  <td>{stock.name}{stock.unit ? ` (${stock.unit})` : ""}</td>
-                                  <td>{stock.location}</td>
-                                  <td>{stock.opening}</td>
-                                  <td>{stock.purchase}</td>
-                                  <td>{stock.transferIn}</td>
-                                  <td>{stock.transferOut}</td>
-                                  <td>{stock.used}</td>
-                                  <td>{stock.closing}</td>
+                    {activeStockTab === "finished_material" ? (
+                      <div className="dh-table-wrap" style={{ marginBottom: 18 }}>
+                        <h4 style={{ padding: "12px 14px 0" }}>Finished Material Daily Report</h4>
+                        {finishedMaterialStockReport.length === 0 ? (
+                          <EmptyState text="No finished material products found for this date and location" />
+                        ) : (
+                          <div style={{ overflowX: "auto" }}>
+                            <table className="dh-table">
+                              <thead>
+                                <tr>
+                                  <th colSpan="3" style={{ textAlign: "center" }}>Product</th>
+                                  {["Opening Stock", "Production", "Stock Transfer In", "Stock Transfer Out", "Dispatch", "Closing Stock"].map((group) => (
+                                    <th key={group} colSpan={1 + [...new Set(finishedMaterialStockReport.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].length} style={{ textAlign: "center" }}>{group}</th>
+                                  ))}
                                 </tr>
-                              ))}
-                              <tr>
-                                <th colSpan="4">TOTAL</th>
-                                {["opening", "purchase", "transferIn", "transferOut", "used", "closing"].map((key) => (
-                                  <th key={key}>{openingStockReport.reduce((sum, stock) => sum + toNumber(stock[key]), 0)}</th>
-                                ))}
-                              </tr>
-                            </tbody>
-                          </table>
+                                <tr>
+                                  <th>Company</th><th>Product</th><th>Location</th>
+                                  {["opening", "production", "transferIn", "transferOut", "dispatch", "closing"].map((group) => (
+                                    <React.Fragment key={group}>
+                                      <th>Size</th>
+                                      {[...new Set(finishedMaterialStockReport.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${group}-${field}`}>{formatLabel(field)}</th>)}
+                                    </React.Fragment>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {finishedMaterialStockReport.map((stock) => {
+                                  const fieldNames = [...new Set(finishedMaterialStockReport.flatMap((item) => item.fields.map((field) => field.fieldName)))];
+                                  const valueFor = (field, key) => stock.fields.find((item) => item.fieldName === field)?.[key] || 0;
+                                  const cellsFor = (key) => <><td>{stock.product}</td>{fieldNames.map((field) => <td key={`${stock.id}-${key}-${field}`}>{valueFor(field, key)}</td>)}</>;
+                                  return <tr key={stock.id}><td>{stock.company}</td><td>{stock.product}</td><td>{stock.location}</td>{cellsFor("opening")}{cellsFor("production")}{cellsFor("transferIn")}{cellsFor("transferOut")}{cellsFor("dispatch")}{cellsFor("closing")}</tr>;
+                                })}
+                                <tr>
+                                  <th colSpan="3">TOTAL</th>
+                                  {["opening", "production", "transferIn", "transferOut", "dispatch", "closing"].map((key) => (
+                                    <React.Fragment key={key}><th>-</th>{[...new Set(finishedMaterialStockReport.flatMap((stock) => stock.fields.map((field) => field.fieldName)))].map((field) => <th key={`${key}-${field}`}>{finishedMaterialStockReport.reduce((sum, stock) => sum + toNumber(stock.fields.find((item) => item.fieldName === field)?.[key]), 0)}</th>)}</React.Fragment>
+                                  ))}
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="dh-table-wrap">
+                        <h4 style={{ padding: "12px 14px 0" }}>Overall Stock Daily Report</h4>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: "12px 14px" }}>
+                          {[{ id: "item", label: "Items" }, { id: "nail", label: "Nails" }, { id: "consumable", label: "Consumables" }].map((tab) => (
+                            <button type="button" key={tab.id} onClick={() => setActiveOverallType(tab.id)} className={`dh-filter ${activeOverallType === tab.id ? "active" : ""}`}>{tab.label}</button>
+                          ))}
                         </div>
-                      )}
-                    </div>
+                        {activeOverallType === "item" && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: "0 14px 12px" }}>
+                            <button type="button" onClick={() => setActiveItemCategory("new")} className={`dh-filter ${activeItemCategory === "new" ? "active" : ""}`}>New Item</button>
+                            <button type="button" onClick={() => setActiveItemCategory("used")} className={`dh-filter ${activeItemCategory === "used" ? "active" : ""}`}>Used Item</button>
+                          </div>
+                        )}
+                        {(() => {
+                          const rows = openingStockReport.filter((stock) => {
+                            const type = String(stock.type || "").toLowerCase().replace(/[\s_-]/g, "");
+                            if (type !== activeOverallType) return false;
+                            if (activeOverallType !== "item") return true;
+                            const category = String(getName(stock.category) || "").toLowerCase().replace(/[\s_-]/g, "");
+                            return activeItemCategory === "new" ? category.includes("newitem") : category.includes("useditem");
+                          });
+                          return rows.length === 0 ? (
+                            <EmptyState text={`No ${activeOverallType === "item" ? activeItemCategory === "new" ? "New Item" : "Used Item" : activeOverallType === "nail" ? "Nail" : "Consumable"} stock found for this date and location`} />
+                          ) : (
+                            <div style={{ overflowX: "auto" }}>
+                              <table className="dh-table">
+                                <thead>
+                                  <tr><th colSpan="4" style={{ textAlign: "center" }}>Stock Details</th><th>Opening Stock</th><th>Purchase / Stock In</th><th colSpan="2" style={{ textAlign: "center" }}>Stock Transfer</th><th>Used / Consumption</th><th>Closing Stock</th></tr>
+                                  <tr><th>Type</th><th>Category</th><th>Item</th><th>Location</th><th>Qty</th><th>Qty</th><th>Transfer In</th><th>Transfer Out</th><th>Qty</th><th>Qty</th></tr>
+                                </thead>
+                                <tbody>
+                                  {rows.map((stock) => <tr key={stock.id}><td>{formatLabel(stock.type)}</td><td>{getName(stock.category) === "—" ? (stock.type === "item" ? "Item" : "-") : getName(stock.category)}</td><td>{stock.name}{stock.unit ? ` (${stock.unit})` : ""}</td><td>{stock.location}</td><td>{stock.opening}</td><td>{stock.purchase}</td><td>{stock.transferIn}</td><td>{stock.transferOut}</td><td>{stock.used}</td><td>{stock.closing}</td></tr>)}
+                                  <tr><th colSpan="4">TOTAL</th>{["opening", "purchase", "transferIn", "transferOut", "used", "closing"].map((key) => <th key={key}>{rows.reduce((sum, stock) => sum + toNumber(stock[key]), 0)}</th>)}</tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
                   </>
                 )}
               </Section>
