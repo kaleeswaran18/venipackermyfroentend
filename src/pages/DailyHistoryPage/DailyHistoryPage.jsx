@@ -178,6 +178,63 @@ const getStockValues = (value) => {
   return typeof value === "object" ? value : {};
 };
 
+// Calculate active customer dispatch quantity for one stock field.
+// A RETURN before the first DISPATCH in the selected day's history reverses
+// a dispatch made earlier (outside this day), so it must not reduce today's
+// dispatch total. After a DISPATCH appears, subsequent RETURN/DISPATCH entries
+// are applied in chronological order for that delivery.
+const getActiveDispatchQuantity = (history, fieldName) => {
+  const deliveryMovements = (history || [])
+    .filter((entry) => {
+      const type = String(entry?.movementType || "").toUpperCase();
+      const direction = String(entry?.movementDirection || "").toUpperCase();
+      const referenceId = getId(entry?.referenceId);
+      const quantity = Math.abs(toNumber(getStockValues(entry?.values)[fieldName]));
+
+      return (
+        referenceId &&
+        String(entry?.referenceType || "").toLowerCase() === "customerdelivery" &&
+        quantity > 0 &&
+        ((type === "DISPATCH" && direction === "REMOVE") ||
+          (type === "RETURN" && direction === "ADD"))
+      );
+    })
+    .slice()
+    .sort((a, b) => {
+      const timeA = new Date(a.createdAt || a.date || 0).getTime();
+      const timeB = new Date(b.createdAt || b.date || 0).getTime();
+      if (timeA !== timeB) return timeA - timeB;
+      // ObjectId timestamps provide a stable fallback when timestamps match.
+      return String(a._id || "").localeCompare(String(b._id || ""));
+    });
+
+  const quantityByDelivery = new Map();
+
+  deliveryMovements.forEach((entry) => {
+    const referenceId = getId(entry.referenceId);
+    const type = String(entry.movementType || "").toUpperCase();
+    const quantity = Math.abs(toNumber(getStockValues(entry.values)[fieldName]));
+    const current = quantityByDelivery.get(referenceId) || {
+      hasDispatch: false,
+      quantity: 0,
+    };
+
+    if (type === "DISPATCH") {
+      current.hasDispatch = true;
+      current.quantity += quantity;
+    } else if (type === "RETURN" && current.hasDispatch) {
+      current.quantity = Math.max(0, current.quantity - quantity);
+    }
+
+    quantityByDelivery.set(referenceId, current);
+  });
+
+  return [...quantityByDelivery.values()].reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
+};
+
 const getSnapshotValues = (snapshot) => {
   if (!snapshot) return {};
   if (snapshot.values) return getStockValues(snapshot.values);
@@ -485,14 +542,7 @@ function buildFinishedMaterialStockReportForDate({ finishedMaterialStocks, stock
             })),
           ];
 
-          const dispatchEntries = dayHistory.filter((entry) =>
-            ["DISPATCH", "CUSTOMER_DELIVERY"].includes(String(entry.movementType || "").toUpperCase()) &&
-            String(entry.movementDirection || "").toUpperCase() === "REMOVE" &&
-            toNumber(getStockValues(entry.values)[fieldName]) !== 0
-          );
-          const dispatch = dispatchEntries.reduce(
-            (sum, entry) => sum + Math.abs(toNumber(getStockValues(entry.values)[fieldName])), 0
-          );
+          const dispatch = getActiveDispatchQuantity(dayHistory, fieldName);
           console.log("PRODUCT:", stock.productId?.name);
 console.log("LOCATION:", stock.locationId?.name);
 console.log("FIELD:", fieldName);
@@ -1022,92 +1072,8 @@ function DailyHistoryPage() {
             })),
           ];
 
-          // DISPATCH DEBUG: inspect every movement for this product/location/field
-          // so an unexpected extra quantity can be traced to its exact history entry.
-          const dispatchEntries = dayHistory.filter((entry) =>
-            ["DISPATCH", "CUSTOMER_DELIVERY"].includes(
-              String(entry.movementType || "").toUpperCase()
-            ) &&
-            String(entry.movementDirection || "").toUpperCase() === "REMOVE" &&
-            toNumber(getStockValues(entry.values)[fieldName]) !== 0
-          );
-
-          const dispatch = dispatchEntries.reduce(
-            (sum, entry) =>
-              sum + Math.abs(toNumber(getStockValues(entry.values)[fieldName])),
-            0
-          );
-
-          // Debug only this exact record: V1 + Other Company + WOODEN BOX-29*29*22.
-          const debugProductName = String(
-            stock.productId?.name || stock.product?.name || ""
-          ).trim().toLowerCase();
-          const debugLocationName = String(
-            stock.locationId?.name || stock.location?.name || ""
-          ).trim().toLowerCase();
-          const debugCompanyName = String(
-            stock.categoryId?.name ||
-            stock.category?.name ||
-            stock.productId?.categoryId?.name ||
-            stock.product?.categoryId?.name ||
-            stock.companyName ||
-            stock.productId?.companyName ||
-            stock.company ||
-            stock.productId?.company ||
-            ""
-          ).trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-
-          const isTargetDispatchDebug =
-            debugLocationName === "v1" &&
-            debugProductName === "wooden box-29*29*22" &&
-            (debugCompanyName.includes("othercompany") ||
-              debugCompanyName.includes("otherscompany") ||
-              debugCompanyName === "other");
-
-          if (isTargetDispatchDebug) {
-            console.groupCollapsed(
-              `[V1 OTHER COMPANY DISPATCH DEBUG] ${getName(stock.productId || stock.product)} | ${fieldName} | ${selectedDate}`
-            );
-            console.log("Stock ID:", stock._id);
-            console.log("Product ID:", getId(stock.productId || stock.product));
-            console.log("Location ID:", getId(stock.locationId || stock.location));
-            console.log("Selected date:", selectedDate);
-            console.log("Company:", debugCompanyName);
-            console.log("Field:", fieldName);
-
-            // Show all movements for this target product/field on the selected date.
-            console.table(
-              dayHistory.map((entry) => ({
-                historyId: entry._id,
-                date: entry.movementDate || entry.date || entry.createdAt,
-                movementType: entry.movementType,
-                direction: entry.movementDirection,
-                fieldQuantity: getStockValues(entry.values)[fieldName] ?? 0,
-                referenceId: getId(entry.referenceId),
-                referenceType: entry.referenceType,
-                remark: entry.remark || entry.description || "",
-              }))
-            );
-
-            console.log("Matched dispatch entries:", dispatchEntries.length);
-            console.table(
-              dispatchEntries.map((entry) => ({
-                historyId: entry._id,
-                date: entry.movementDate || entry.date || entry.createdAt,
-                movementType: entry.movementType,
-                direction: entry.movementDirection,
-                quantity: getStockValues(entry.values)[fieldName],
-                absoluteQuantity: Math.abs(
-                  toNumber(getStockValues(entry.values)[fieldName])
-                ),
-                referenceId: getId(entry.referenceId),
-                referenceType: entry.referenceType,
-                remark: entry.remark || entry.description || "",
-              }))
-            );
-            console.log("TOTAL DISPATCH:", dispatch);
-            console.groupEnd();
-          }
+          // Reconcile dispatch and return movements per delivery and field.
+          const dispatch = getActiveDispatchQuantity(dayHistory, fieldName);
 
           const dispatchDetails = dispatch > 0
             ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
