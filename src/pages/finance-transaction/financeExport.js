@@ -1,4 +1,3 @@
-
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
@@ -43,11 +42,7 @@ const groupTotals = (transactions, getLabel) => {
     const label = getLabel(item) || "-";
 
     if (!groups.has(label)) {
-      groups.set(label, {
-        label,
-        income: 0,
-        expense: 0,
-      });
+      groups.set(label, { label, income: 0, expense: 0 });
     }
 
     const group = groups.get(label);
@@ -73,8 +68,7 @@ const groupByDate = (transactions) => {
 
   [...transactions]
     .sort(
-      (a, b) =>
-        new Date(a.transactionDate) - new Date(b.transactionDate)
+      (a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)
     )
     .forEach((item) => {
       const key = toDateKey(item.transactionDate);
@@ -115,12 +109,7 @@ const HEADINGS = [
 // TRANSACTION ROW
 // ==========================================
 
-const toRow = (
-  date,
-  item,
-  getCategoryName,
-  getLocationName
-) => [
+const toRow = (date, item, getCategoryName, getLocationName) => [
   date,
   showTime(item.transactionDate),
   item.type,
@@ -149,96 +138,38 @@ export function downloadExcel({
   const expense = sumType(transactions, "expense");
 
   const rows = [HEADINGS];
+  const totalRow = (label, a, b) => ["", "", "", "", "", "", "", label, a, b];
 
   days.forEach((day) => {
     day.items.forEach((item) => {
-      rows.push(
-        toRow(
-          day.date,
-          item,
-          getCategoryName,
-          getLocationName
-        )
-      );
+      rows.push(toRow(day.date, item, getCategoryName, getLocationName));
     });
 
-    rows.push([
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      `Total ${day.date}`,
-      day.income,
-      day.expense,
-    ]);
+    rows.push(totalRow(`Total ${day.date}`, day.income, day.expense));
   });
 
-  rows.push([
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "Grand Total",
-    income,
-    expense,
-  ]);
-
-  rows.push([
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "Net Balance",
-    income - expense,
-    "",
-  ]);
+  rows.push(totalRow("Grand Total", income, expense));
+  rows.push(totalRow("Net Balance", income - expense, ""));
 
   const details = XLSX.utils.aoa_to_sheet(rows);
 
-  details["!cols"] = [
-    12, 10, 9, 22, 10, 11, 14, 45, 14, 14,
-  ].map((wch) => ({ wch }));
+  details["!cols"] = [12, 10, 9, 22, 10, 11, 14, 45, 14, 14].map((wch) => ({
+    wch,
+  }));
 
-  // Category summary
-  const categoryGroups = groupTotals(
-    transactions,
-    getCategoryName
-  );
-
-  const categoryRows = [
-    ["Category", "Income", "Expense", "Net"],
-    ...categoryGroups.map((item) => [
-      item.label,
-      item.income,
-      item.expense,
-      item.income - item.expense,
-    ]),
-  ];
-
-  // Location summary
-  const locationGroups = groupTotals(
-    transactions,
-    getLocationName
-  );
-
-  const locationRows = [
-    ["Location", "Income", "Expense", "Net"],
-    ...locationGroups.map((item) => [
-      item.label,
-      item.income,
-      item.expense,
-      item.income - item.expense,
-    ]),
-  ];
+  const groupSheet = (title, getLabel) => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      [title, "Income", "Expense", "Net"],
+      ...groupTotals(transactions, getLabel).map((item) => [
+        item.label,
+        item.income,
+        item.expense,
+        item.income - item.expense,
+      ]),
+    ]);
+    sheet["!cols"] = [25, 15, 15, 15].map((wch) => ({ wch }));
+    return sheet;
+  };
 
   const summary = XLSX.utils.aoa_to_sheet([
     ["Date", "Income", "Expense", "Balance"],
@@ -251,18 +182,20 @@ export function downloadExcel({
     ["Total", income, expense, income - expense],
   ]);
 
-  const categorySheet = XLSX.utils.aoa_to_sheet(categoryRows);
-  const locationSheet = XLSX.utils.aoa_to_sheet(locationRows);
-
-  categorySheet["!cols"] = [25, 15, 15, 15].map((wch) => ({ wch }));
-  locationSheet["!cols"] = [25, 15, 15, 15].map((wch) => ({ wch }));
-
   const book = XLSX.utils.book_new();
 
   XLSX.utils.book_append_sheet(book, details, "Transactions");
   XLSX.utils.book_append_sheet(book, summary, "Date Summary");
-  XLSX.utils.book_append_sheet(book, categorySheet, "Category Summary");
-  XLSX.utils.book_append_sheet(book, locationSheet, "Location Summary");
+  XLSX.utils.book_append_sheet(
+    book,
+    groupSheet("Category", getCategoryName),
+    "Category Summary"
+  );
+  XLSX.utils.book_append_sheet(
+    book,
+    groupSheet("Location", getLocationName),
+    "Location Summary"
+  );
 
   XLSX.writeFile(book, `${fileName}.xlsx`);
 }
@@ -271,38 +204,42 @@ export function downloadExcel({
 // PDF HELPERS
 // ==========================================
 
+const M = 10;
+const NAVY = [31, 56, 100];
+const GREEN = [21, 128, 61];
+const RED = [185, 28, 28];
+const GREY = [238, 241, 246];
+const LINE = [213, 218, 227];
+
+// Readable names shown in the PDF
+const CATEGORY_LABELS = {
+  companydispatchamount: "Dispatch Payment",
+  staffadvancesalary: "Staff Advance",
+  employeeadvancesalary: "Employee Advance",
+  customerDelivery: "Customer Payment",
+  masonwork: "Mason Work",
+  actingdriver: "Acting Driver",
+  othersamount: "Other Amount",
+  modifytransfer: "Modify / Transfer",
+  ContractWork: "Contract Work",
+  purchase: "Purchase",
+  "Weekly-Salary": "Weekly Salary",
+  "Petrol-expensive": "Petrol",
+};
+
 const money = (value) =>
   Number(value || 0).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
 
-const pdfText = (value) =>
-  String(value ?? "-").replaceAll("₹", "Rs.");
+const amountText = (value) => (Number(value) ? money(value) : "-");
 
-const getPdfLocationName = (item, getLocationName) => {
-  const name = getLocationName(item);
-
-  if (!name || name === "-") {
-    return "No Location";
-  }
-
-  return String(name);
-};
-
-const getPdfCategoryName = (item, getCategoryName) => {
-  const name = getCategoryName(item);
-
-  if (!name || name === "-") {
-    return "Uncategorized";
-  }
-
-  return String(name);
-};
+const pdfText = (value) => String(value ?? "-").replaceAll("₹", "Rs.");
 
 // ==========================================
 // PDF EXPORT
-// DATE → LOCATION → TRANSACTIONS
+// SUMMARY PAGE -> DATE -> LOCATION -> TRANSACTIONS
 // ==========================================
 
 export function downloadPdf({
@@ -315,341 +252,201 @@ export function downloadPdf({
   const income = sumType(transactions, "income");
   const expense = sumType(transactions, "expense");
 
-  const doc = new jsPDF({
-    orientation: "landscape",
-    unit: "mm",
-    format: "a4",
-  });
+  const locationName = (item) => {
+    const name = getLocationName(item);
+    return !name || name === "-" ? "No Location" : String(name);
+  };
 
+  const categoryName = (item) => {
+    const name = getCategoryName(item);
+    if (!name || name === "-") return "Uncategorized";
+    return CATEGORY_LABELS[name] || String(name);
+  };
+
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
+  const width = pageWidth - M * 2;
+  const bottom = pageHeight - M - 3;
 
-  // REPORT HEADER
-  doc.setFontSize(16);
-  doc.setFont(undefined, "bold");
-  doc.text("Finance Transactions Report", 14, 14);
+  const ensureSpace = (y, needed) => {
+    if (y + needed <= bottom) return y;
+    doc.addPage();
+    return M;
+  };
 
-  doc.setFontSize(10);
-  doc.setFont(undefined, "normal");
-  doc.text(`Period: ${pdfText(period)}`, 14, 21);
+  // Shared table style: grey head, bottom lines only, amounts on the right
+  const table = (startY, head, body, foot, columnStyles) => {
+    const columns = head.length;
 
-  doc.setFont(undefined, "bold");
-  doc.text(
-    `Income: Rs. ${money(income)}     Expense: Rs. ${money(
-      expense
-    )}     Net Balance: Rs. ${money(income - expense)}`,
-    14,
-    28
-  );
-
-  const body = [];
-
-  let grandIncome = 0;
-  let grandExpense = 0;
-
-  // ========================================
-  // GROUP BY DATE
-  // ========================================
-
-  const days = groupByDate(transactions);
-
-  days.forEach((day) => {
-    let dateIncome = 0;
-    let dateExpense = 0;
-
-    // DATE HEADING
-    body.push([
-      {
-        content: `DATE: ${pdfText(day.date)}`,
-        colSpan: 4,
-        styles: {
-          fontStyle: "bold",
-          fillColor: [30, 64, 175],
-          textColor: [255, 255, 255],
-          fontSize: 10,
-          cellPadding: 3,
-        },
+    autoTable(doc, {
+      startY,
+      head: [head],
+      body,
+      foot: [foot],
+      theme: "plain",
+      margin: { left: M, right: M, top: M, bottom: M + 3 },
+      rowPageBreak: "avoid",
+      showFoot: "lastPage",
+      styles: {
+        fontSize: 8,
+        cellPadding: 1.4,
+        textColor: 20,
+        overflow: "linebreak",
+        lineColor: LINE,
+        lineWidth: { bottom: 0.2 },
       },
-    ]);
+      headStyles: { fillColor: GREY, textColor: 20, fontStyle: "bold" },
+      footStyles: { fillColor: GREY, textColor: 20, fontStyle: "bold" },
+      columnStyles,
+      didParseCell: ({ cell, column, section }) => {
+        const fromEnd = columns - column.index;
+        if (fromEnd > 2) return;
 
-    // ======================================
-    // GROUP BY LOCATION INSIDE DATE
-    // ======================================
-
-    const locationGroups = new Map();
-
-    day.items.forEach((item) => {
-      const location = getPdfLocationName(
-        item,
-        getLocationName
-      );
-
-      if (!locationGroups.has(location)) {
-        locationGroups.set(location, []);
-      }
-
-      locationGroups.get(location).push(item);
+        cell.styles.halign = "right";
+        if (section !== "head") {
+          cell.styles.textColor = fromEnd === 2 ? GREEN : RED;
+        }
+      },
     });
 
-    const sortedLocations = [...locationGroups.entries()].sort(
-      (a, b) => a[0].localeCompare(b[0], "en")
-    );
+    return doc.lastAutoTable.finalY;
+  };
 
-    // ======================================
-    // LOCATION LOOP
-    // ======================================
+  // ========================================
+  // TITLE + TOTAL BOXES
+  // ========================================
 
-    sortedLocations.forEach(([location, locationItems]) => {
-      let locationIncome = 0;
-      let locationExpense = 0;
+  doc.setFont("helvetica", "bold").setFontSize(18).setTextColor(...NAVY);
+  doc.text("Finance Transactions Report", M, M + 6);
+  doc.setFont("helvetica", "normal").setFontSize(8.5).setTextColor(20);
+  doc.text(pdfText(period), M, M + 11);
 
-      // LOCATION HEADING
-      body.push([
-        {
-          content: `LOCATION: ${pdfText(location)}`,
-          colSpan: 4,
-          styles: {
-            fontStyle: "bold",
-            fillColor: [219, 234, 254],
-            textColor: [30, 41, 59],
-            fontSize: 9,
-            cellPadding: 2.5,
-          },
-        },
+  const gap = 2;
+  const boxWidth = (width - gap * 2) / 3;
+
+  [
+    ["TOTAL INCOME", income, GREEN, [232, 245, 236]],
+    ["TOTAL EXPENSE", expense, RED, [251, 234, 234]],
+    ["NET BALANCE", income - expense, NAVY, GREY],
+  ].forEach(([label, value, color, fill], index) => {
+    const x = M + index * (boxWidth + gap);
+    const center = x + boxWidth / 2;
+
+    doc.setFillColor(...fill).rect(x, M + 15, boxWidth, 18, "F");
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(60);
+    doc.text(label, center, M + 20.5, { align: "center" });
+    doc.setFont("helvetica", "bold").setFontSize(15).setTextColor(...color);
+    doc.text(`Rs. ${money(value)}`, center, M + 28.5, { align: "center" });
+  });
+
+  // ========================================
+  // LOCATION + CATEGORY SUMMARY
+  // ========================================
+
+  let y = M + 40;
+
+  const summary = (title, label, getLabel) => {
+    y = ensureSpace(y, 30);
+    doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(...NAVY);
+    doc.text(title, M, y + 3);
+
+    const rows = groupTotals(transactions, getLabel)
+      .sort((a, b) => b.expense - a.expense || b.income - a.income)
+      .map((g) => [
+        pdfText(g.label),
+        amountText(g.income),
+        amountText(g.expense),
       ]);
 
-      // SORT TRANSACTIONS BY TIME
-      const sortedItems = [...locationItems].sort(
-        (a, b) =>
-          new Date(a.transactionDate) -
-          new Date(b.transactionDate)
-      );
+    y =
+      table(
+        y + 5,
+        [label, "Income", "Expense"],
+        rows,
+        ["TOTAL", amountText(income), amountText(expense)],
+        { 1: { cellWidth: 36 }, 2: { cellWidth: 36 } }
+      ) + 8;
+  };
 
-      // ====================================
-      // TRANSACTION DETAILS
-      // ====================================
+  summary("Location Summary", "Location", locationName);
+  summary("Category Summary", "Category", categoryName);
 
-      sortedItems.forEach((item) => {
-        const amount = Number(item.amount || 0);
+  // ========================================
+  // DATE -> LOCATION -> TRANSACTIONS
+  // ========================================
 
-        const itemIncome =
-          item.type === "income" ? amount : 0;
+  doc.addPage();
+  y = M;
 
-        const itemExpense =
-          item.type === "expense" ? amount : 0;
+  groupByDate(transactions).forEach((day) => {
+    y = ensureSpace(y, 35);
 
-        locationIncome += itemIncome;
-        locationExpense += itemExpense;
+    doc.setFillColor(...NAVY).rect(M, y, width, 7.5, "F");
+    doc.setFont("helvetica", "bold").setFontSize(9.5).setTextColor(255);
+    doc.text(day.date, M + 2.5, y + 5);
+    doc.text(
+      `Income: ${amountText(day.income)}     Expense: ${amountText(
+        day.expense
+      )}`,
+      pageWidth - M - 2.5,
+      y + 5,
+      { align: "right" }
+    );
+    y += 10;
 
-        dateIncome += itemIncome;
-        dateExpense += itemExpense;
+    const locations = new Map();
+    day.items.forEach((item) => {
+      const name = locationName(item);
+      if (!locations.has(name)) locations.set(name, []);
+      locations.get(name).push(item);
+    });
 
-        grandIncome += itemIncome;
-        grandExpense += itemExpense;
+    [...locations]
+      .sort((a, b) => a[0].localeCompare(b[0], "en"))
+      .forEach(([name, items]) => {
+        y = ensureSpace(y, 22);
+        doc.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...NAVY);
+        doc.text(pdfText(name).toUpperCase(), M, y + 3);
 
-        body.push([
-          pdfText(
-            getPdfCategoryName(item, getCategoryName)
-          ),
-          pdfText(item.description || "-"),
-          item.type === "income" ? money(amount) : "-",
-          item.type === "expense" ? money(amount) : "-",
-        ]);
+        y =
+          table(
+            y + 4.5,
+            ["Category", "Description", "Income", "Expense"],
+            items.map((item) => [
+              pdfText(categoryName(item)),
+              pdfText(item.description || "-"),
+              item.type === "income" ? money(item.amount) : "-",
+              item.type === "expense" ? money(item.amount) : "-",
+            ]),
+            [
+              { content: `${pdfText(name)} Total`, colSpan: 2 },
+              amountText(sumType(items, "income")),
+              amountText(sumType(items, "expense")),
+            ],
+            {
+              0: { cellWidth: 35 },
+              2: { cellWidth: 28 },
+              3: { cellWidth: 28 },
+            }
+          ) + 4;
       });
 
-      // ====================================
-      // LOCATION TOTAL
-      // ====================================
+    y += 2;
+  });
 
-      body.push([
-        {
-          content: `${pdfText(location)} Total`,
-          colSpan: 2,
-          styles: {
-            fontStyle: "bold",
-            halign: "right",
-            fillColor: [203, 213, 225],
-            textColor: [15, 23, 42],
-          },
-        },
-        {
-          content: money(locationIncome),
-          styles: {
-            fontStyle: "bold",
-            halign: "right",
-            fillColor: [203, 213, 225],
-          },
-        },
-        {
-          content: money(locationExpense),
-          styles: {
-            fontStyle: "bold",
-            halign: "right",
-            fillColor: [203, 213, 225],
-          },
-        },
-      ]);
+  // ========================================
+  // PAGE NUMBERS
+  // ========================================
 
-      // SPACE BETWEEN LOCATIONS
-      body.push([
-        {
-          content: "",
-          colSpan: 4,
-          styles: {
-            cellPadding: 1,
-            minCellHeight: 1,
-            lineWidth: 0,
-          },
-        },
-      ]);
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page);
+    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(80);
+    doc.text(`Page ${page} of ${pages}`, pageWidth - M, pageHeight - 6, {
+      align: "right",
     });
+  }
 
-    // ======================================
-    // DATE TOTAL
-    // ======================================
-
-    body.push([
-      {
-        content: `DATE TOTAL - ${pdfText(day.date)}`,
-        colSpan: 2,
-        styles: {
-          fontStyle: "bold",
-          halign: "right",
-          fillColor: [15, 23, 42],
-          textColor: [255, 255, 255],
-          fontSize: 9,
-        },
-      },
-      {
-        content: money(dateIncome),
-        styles: {
-          fontStyle: "bold",
-          halign: "right",
-          fillColor: [15, 23, 42],
-          textColor: [255, 255, 255],
-        },
-      },
-      {
-        content: money(dateExpense),
-        styles: {
-          fontStyle: "bold",
-          halign: "right",
-          fillColor: [15, 23, 42],
-          textColor: [255, 255, 255],
-        },
-      },
-    ]);
-
-    // SPACE BETWEEN DATES
-    body.push([
-      {
-        content: "",
-        colSpan: 4,
-        styles: {
-          cellPadding: 2,
-          minCellHeight: 2,
-          lineWidth: 0,
-        },
-      },
-    ]);
-  });
-
-  // ========================================
-  // GRAND TOTAL
-  // ========================================
-
-  body.push([
-    {
-      content: "GRAND TOTAL",
-      colSpan: 2,
-      styles: {
-        fontStyle: "bold",
-        halign: "right",
-        fillColor: [15, 23, 42],
-        textColor: [255, 255, 255],
-        fontSize: 10,
-      },
-    },
-    {
-      content: money(grandIncome),
-      styles: {
-        fontStyle: "bold",
-        halign: "right",
-        fillColor: [15, 23, 42],
-        textColor: [255, 255, 255],
-      },
-    },
-    {
-      content: money(grandExpense),
-      styles: {
-        fontStyle: "bold",
-        halign: "right",
-        fillColor: [15, 23, 42],
-        textColor: [255, 255, 255],
-      },
-    },
-  ]);
-
-  // ========================================
-  // GENERATE PDF TABLE
-  // ========================================
-
-  autoTable(doc, {
-    startY: 34,
-
-    head: [[
-      "Category",
-      "Description",
-      "Income",
-      "Expense",
-    ]],
-
-    body,
-
-    theme: "grid",
-
-    styles: {
-      fontSize: 8,
-      cellPadding: 2,
-      overflow: "linebreak",
-      valign: "middle",
-    },
-
-    headStyles: {
-      fillColor: [51, 65, 85],
-      textColor: [255, 255, 255],
-      fontStyle: "bold",
-      halign: "center",
-    },
-
-    columnStyles: {
-      0: { cellWidth: 48 },
-      1: { cellWidth: "auto" },
-      2: { cellWidth: 35, halign: "right" },
-      3: { cellWidth: 35, halign: "right" },
-    },
-
-    margin: {
-      top: 12,
-      left: 14,
-      right: 14,
-      bottom: 15,
-    },
-
-    showHead: "everyPage",
-
-    didDrawPage: (data) => {
-      doc.setFontSize(8);
-      doc.setFont(undefined, "normal");
-
-      doc.text(
-        `Page ${data.pageNumber}`,
-        pageWidth - 25,
-        pageHeight - 7
-      );
-    },
-  });
-
-  // SAVE PDF
   doc.save(`${fileName}.pdf`);
 }
