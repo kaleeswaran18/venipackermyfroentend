@@ -550,22 +550,8 @@ function buildFinishedMaterialStockReportForDate({ finishedMaterialStocks, stock
           ];
 
           const dispatch = getActiveDispatchQuantity(dayHistory, fieldName);
-          console.log("PRODUCT:", stock.productId?.name);
-console.log("LOCATION:", stock.locationId?.name);
-console.log("FIELD:", fieldName);
-
-console.table(
-  dispatchEntries.map((entry) => ({
-    date: entry.movementDate || entry.date || entry.createdAt,
-    movementType: entry.movementType,
-    direction: entry.movementDirection,
-    quantity: getStockValues(entry.values)[fieldName],
-    referenceId: entry.referenceId,
-    remark: entry.remark,
-  }))
-);
-
-console.log("TOTAL DISPATCH:", dispatch);
+          // Dispatch is already calculated from the selected day's stock history.
+          // Avoid referencing an undefined debug variable here.
           const dispatchDetails = dispatch > 0
             ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
             : [];
@@ -1329,7 +1315,7 @@ function DailyHistoryPage() {
       });
     } catch (err) {
       console.error("Daily history PDF error:", err);
-      window.alert("Unable to download PDF.");
+      window.alert(`Unable to download PDF: ${err?.message || "Please check the browser console."}`);
     }
   };
 
@@ -1584,7 +1570,7 @@ function DailyHistoryPage() {
       );
     } catch (err) {
       console.error("Daily history Excel error:", err);
-      window.alert("Unable to download Excel.");
+      window.alert(`Unable to download Excel: ${err?.message || "Please check the browser console."}`);
     }
   };
 
