@@ -160,8 +160,15 @@ const toNumber = (value) => {
   return Number.isFinite(number) ? number : 0;
 };
 
+// Audit history records use changedAt as the actual movement timestamp.
+// `date` may be the parent document's save/update date, so check changedAt first.
 const getStockHistoryDate = (entry) =>
-  formatDateKey(entry?.movementDate || entry?.date || entry?.createdAt);
+  formatDateKey(entry?.changedAt || entry?.movementDate || entry?.date || entry?.createdAt);
+
+// OpeningStock history snapshots store the real balance in currentStock.
+// quantity can remain zero in these audit entries.
+const getStockBalance = (snapshot) =>
+  toNumber(snapshot?.currentStock ?? snapshot?.quantity);
 
 const getStockReferenceName = (stock) => {
   const reference = stock?.referenceId;
@@ -391,51 +398,22 @@ function buildOpeningStockReportForDate({ openingStocks, stockTransfers, dateKey
       .map((stock) => {
         const stockHistory = [...(stock.stockHistory || [])]
           .filter((entry) => getStockHistoryDate(entry))
-          .sort((a, b) => new Date(a.movementDate || a.date || a.createdAt) - new Date(b.movementDate || b.date || b.createdAt));
+          .sort((a, b) => getStockHistoryDate(a).localeCompare(getStockHistoryDate(b)));
         const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === dateKey);
         const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < dateKey);
         const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > dateKey);
-        const openingSource = priorHistory.length
-          ? "priorHistory"
-          : dayHistory.length
-            ? "dayHistory"
-            : nextHistory
-              ? "nextHistory"
-              : "currentStock";
         const opening = priorHistory.length
-          ? toNumber(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock?.quantity)
+          ? getStockBalance(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock)
           : dayHistory.length
-            ? toNumber(dayHistory[0].oldStock ?? dayHistory[0].beforeStock?.quantity)
+            ? getStockBalance(dayHistory[0].oldStock ?? dayHistory[0].beforeStock)
             : nextHistory
-              ? toNumber(nextHistory.oldStock ?? nextHistory.beforeStock?.quantity)
+              ? getStockBalance(nextHistory.oldStock ?? nextHistory.beforeStock)
               : toNumber(stock.currentStock);
-
-        // DEBUG: Show the exact source used for each row's Opening Stock.
-        if (
-          String(getStockReferenceName(stock)).toLowerCase().includes("plywood") ||
-          String(getStockReferenceName(stock)).toLowerCase().includes("pinewood")
-        ) {
-          console.log("[DailyHistory] Opening Stock calculation:", {
-            id: stock._id,
-            name: getStockReferenceName(stock),
-            type: stock.type || stock.itemType,
-            location: getLocationName(stock.locationId || stock.location),
-            selectedDate,
-            currentStock: stock.currentStock,
-            openingSource,
-            opening,
-            stockHistoryCount: stockHistory.length,
-            priorHistoryCount: priorHistory.length,
-            dayHistoryCount: dayHistory.length,
-            hasNextHistory: Boolean(nextHistory),
-            stockHistory: stockHistory,
-          });
-        }
 
         const sumBy = (predicate) => dayHistory.reduce((sum, entry) => {
           if (!predicate(entry)) return sum;
-          const before = toNumber(entry.oldStock ?? entry.beforeStock?.quantity);
-          const after = toNumber(entry.newStock ?? entry.afterStock?.quantity);
+          const before = getStockBalance(entry.oldStock ?? entry.beforeStock);
+          const after = getStockBalance(entry.newStock ?? entry.afterStock);
           return sum + Math.abs(toNumber(entry.quantity) || (after - before));
         }, 0);
 
@@ -447,7 +425,7 @@ function buildOpeningStockReportForDate({ openingStocks, stockTransfers, dateKey
           ["CONSUMPTION", "USED", "STOCK_OUT", "REMOVE"].includes(String(entry.movementType || "").toUpperCase())
         );
         const closing = dayHistory.length
-          ? toNumber(dayHistory[dayHistory.length - 1].newStock ?? dayHistory[dayHistory.length - 1].afterStock?.quantity)
+          ? getStockBalance(dayHistory[dayHistory.length - 1].newStock ?? dayHistory[dayHistory.length - 1].afterStock)
           : opening;
 
         const transferRows = stockTransfers.filter((transfer) =>
@@ -572,6 +550,22 @@ function buildFinishedMaterialStockReportForDate({ finishedMaterialStocks, stock
           ];
 
           const dispatch = getActiveDispatchQuantity(dayHistory, fieldName);
+          console.log("PRODUCT:", stock.productId?.name);
+console.log("LOCATION:", stock.locationId?.name);
+console.log("FIELD:", fieldName);
+
+console.table(
+  dispatchEntries.map((entry) => ({
+    date: entry.movementDate || entry.date || entry.createdAt,
+    movementType: entry.movementType,
+    direction: entry.movementDirection,
+    quantity: getStockValues(entry.values)[fieldName],
+    referenceId: entry.referenceId,
+    remark: entry.remark,
+  }))
+);
+
+console.log("TOTAL DISPATCH:", dispatch);
           const dispatchDetails = dispatch > 0
             ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
             : [];
@@ -821,26 +815,7 @@ function DailyHistoryPage() {
           api.get("/stock-transfers"),
         ]);
 
-        const openingStockData = openingResponse.data?.data || [];
-
-        // DEBUG: Verify API values for Opening Stock report.
-        console.group("[DailyHistory] Opening Stock API Debug");
-        console.log("API response:", openingResponse.data);
-        console.table(
-          openingStockData.map((stock) => ({
-            id: stock._id,
-            type: stock.type || stock.itemType,
-            name: getStockReferenceName(stock),
-            category: getName(stock.category || stock.categoryId),
-            location: getLocationName(stock.locationId || stock.location),
-            currentStock: stock.currentStock,
-            stockHistoryCount: Array.isArray(stock.stockHistory) ? stock.stockHistory.length : 0,
-            hasStockHistory: Array.isArray(stock.stockHistory) && stock.stockHistory.length > 0,
-          }))
-        );
-        console.groupEnd();
-
-        setOpeningStocks(openingStockData);
+        setOpeningStocks(openingResponse.data?.data || []);
         setFinishedMaterialStocks(finishedResponse.data?.data || []);
         setStockTransfers(transferResponse.data?.data || []);
       } catch (err) {
@@ -954,50 +929,44 @@ function DailyHistoryPage() {
       .map((stock) => {
         const stockHistory = [...(stock.stockHistory || [])]
           .filter((entry) => getStockHistoryDate(entry))
-          .sort((a, b) => new Date(a.movementDate || a.date || a.createdAt) - new Date(b.movementDate || b.date || b.createdAt));
+          .sort((a, b) => getStockHistoryDate(a).localeCompare(getStockHistoryDate(b)));
         const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === selectedDate);
         const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < selectedDate);
         const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > selectedDate);
-        const openingSource = priorHistory.length
-          ? "priorHistory"
-          : dayHistory.length
-            ? "dayHistory"
-            : nextHistory
-              ? "nextHistory"
-              : "currentStock";
         const opening = priorHistory.length
-          ? toNumber(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock?.quantity)
+          ? getStockBalance(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock)
           : dayHistory.length
-            ? toNumber(dayHistory[0].oldStock ?? dayHistory[0].beforeStock?.quantity)
+            ? getStockBalance(dayHistory[0].oldStock ?? dayHistory[0].beforeStock)
             : nextHistory
-              ? toNumber(nextHistory.oldStock ?? nextHistory.beforeStock?.quantity)
+              ? getStockBalance(nextHistory.oldStock ?? nextHistory.beforeStock)
               : toNumber(stock.currentStock);
 
-        if (
-          String(getStockReferenceName(stock)).toLowerCase().includes("plywood") ||
-          String(getStockReferenceName(stock)).toLowerCase().includes("pinewood")
-        ) {
-          console.log("[DailyHistory] Opening Stock calculation:", {
-            id: stock._id,
-            name: getStockReferenceName(stock),
-            type: stock.type || stock.itemType,
-            location: getLocationName(stock.locationId || stock.location),
-            selectedDate,
-            currentStock: stock.currentStock,
-            openingSource,
-            opening,
-            stockHistoryCount: stockHistory.length,
-            priorHistoryCount: priorHistory.length,
-            dayHistoryCount: dayHistory.length,
-            hasNextHistory: Boolean(nextHistory),
-            stockHistory,
-          });
-        }
+        console.log("[DailyHistory] Opening Stock resolved:", {
+          id: stock._id,
+          item: getStockReferenceName(stock),
+          location: getLocationName(stock.locationId || stock.location),
+          dateKey: selectedDate,
+          currentStock: stock.currentStock,
+          openingSource: priorHistory.length ? "priorHistory.newStock.currentStock/quantity"
+            : dayHistory.length ? "dayHistory.oldStock.currentStock/quantity"
+              : nextHistory ? "nextHistory.oldStock.currentStock/quantity" : "currentStock",
+          opening,
+          priorHistoryCount: priorHistory.length,
+          dayHistoryCount: dayHistory.length,
+          nextHistoryFound: Boolean(nextHistory),
+          historyDates: stockHistory.map((entry) => ({
+            changedAt: entry.changedAt,
+            date: entry.date,
+            resolvedDate: getStockHistoryDate(entry),
+            oldStock: entry.oldStock,
+            newStock: entry.newStock,
+          })),
+        });
 
         const sumBy = (predicate) => dayHistory.reduce((sum, entry) => {
           if (!predicate(entry)) return sum;
-          const before = toNumber(entry.oldStock ?? entry.beforeStock?.quantity);
-          const after = toNumber(entry.newStock ?? entry.afterStock?.quantity);
+          const before = getStockBalance(entry.oldStock ?? entry.beforeStock);
+          const after = getStockBalance(entry.newStock ?? entry.afterStock);
           return sum + Math.abs(toNumber(entry.quantity) || (after - before));
         }, 0);
 
@@ -1009,7 +978,7 @@ function DailyHistoryPage() {
           ["CONSUMPTION", "USED", "STOCK_OUT", "REMOVE"].includes(String(entry.movementType || "").toUpperCase())
         );
         const closing = dayHistory.length
-          ? toNumber(dayHistory[dayHistory.length - 1].newStock ?? dayHistory[dayHistory.length - 1].afterStock?.quantity)
+          ? getStockBalance(dayHistory[dayHistory.length - 1].newStock ?? dayHistory[dayHistory.length - 1].afterStock)
           : opening;
 
         const transferRows = stockTransfers.filter((transfer) =>
