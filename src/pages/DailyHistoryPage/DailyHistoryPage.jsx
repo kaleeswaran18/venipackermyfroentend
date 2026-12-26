@@ -395,6 +395,13 @@ function buildOpeningStockReportForDate({ openingStocks, stockTransfers, dateKey
         const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === dateKey);
         const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < dateKey);
         const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > dateKey);
+        const openingSource = priorHistory.length
+          ? "priorHistory"
+          : dayHistory.length
+            ? "dayHistory"
+            : nextHistory
+              ? "nextHistory"
+              : "currentStock";
         const opening = priorHistory.length
           ? toNumber(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock?.quantity)
           : dayHistory.length
@@ -402,6 +409,28 @@ function buildOpeningStockReportForDate({ openingStocks, stockTransfers, dateKey
             : nextHistory
               ? toNumber(nextHistory.oldStock ?? nextHistory.beforeStock?.quantity)
               : toNumber(stock.currentStock);
+
+        // DEBUG: Show the exact source used for each row's Opening Stock.
+        if (
+          String(getStockReferenceName(stock)).toLowerCase().includes("plywood") ||
+          String(getStockReferenceName(stock)).toLowerCase().includes("pinewood")
+        ) {
+          console.log("[DailyHistory] Opening Stock calculation:", {
+            id: stock._id,
+            name: getStockReferenceName(stock),
+            type: stock.type || stock.itemType,
+            location: getLocationName(stock.locationId || stock.location),
+            selectedDate,
+            currentStock: stock.currentStock,
+            openingSource,
+            opening,
+            stockHistoryCount: stockHistory.length,
+            priorHistoryCount: priorHistory.length,
+            dayHistoryCount: dayHistory.length,
+            hasNextHistory: Boolean(nextHistory),
+            stockHistory: stockHistory,
+          });
+        }
 
         const sumBy = (predicate) => dayHistory.reduce((sum, entry) => {
           if (!predicate(entry)) return sum;
@@ -543,22 +572,6 @@ function buildFinishedMaterialStockReportForDate({ finishedMaterialStocks, stock
           ];
 
           const dispatch = getActiveDispatchQuantity(dayHistory, fieldName);
-          console.log("PRODUCT:", stock.productId?.name);
-console.log("LOCATION:", stock.locationId?.name);
-console.log("FIELD:", fieldName);
-
-console.table(
-  dispatchEntries.map((entry) => ({
-    date: entry.movementDate || entry.date || entry.createdAt,
-    movementType: entry.movementType,
-    direction: entry.movementDirection,
-    quantity: getStockValues(entry.values)[fieldName],
-    referenceId: entry.referenceId,
-    remark: entry.remark,
-  }))
-);
-
-console.log("TOTAL DISPATCH:", dispatch);
           const dispatchDetails = dispatch > 0
             ? [{ location: getLocationName(stock.locationId || stock.location), quantity: dispatch }]
             : [];
@@ -808,7 +821,26 @@ function DailyHistoryPage() {
           api.get("/stock-transfers"),
         ]);
 
-        setOpeningStocks(openingResponse.data?.data || []);
+        const openingStockData = openingResponse.data?.data || [];
+
+        // DEBUG: Verify API values for Opening Stock report.
+        console.group("[DailyHistory] Opening Stock API Debug");
+        console.log("API response:", openingResponse.data);
+        console.table(
+          openingStockData.map((stock) => ({
+            id: stock._id,
+            type: stock.type || stock.itemType,
+            name: getStockReferenceName(stock),
+            category: getName(stock.category || stock.categoryId),
+            location: getLocationName(stock.locationId || stock.location),
+            currentStock: stock.currentStock,
+            stockHistoryCount: Array.isArray(stock.stockHistory) ? stock.stockHistory.length : 0,
+            hasStockHistory: Array.isArray(stock.stockHistory) && stock.stockHistory.length > 0,
+          }))
+        );
+        console.groupEnd();
+
+        setOpeningStocks(openingStockData);
         setFinishedMaterialStocks(finishedResponse.data?.data || []);
         setStockTransfers(transferResponse.data?.data || []);
       } catch (err) {
@@ -926,6 +958,13 @@ function DailyHistoryPage() {
         const dayHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) === selectedDate);
         const priorHistory = stockHistory.filter((entry) => getStockHistoryDate(entry) < selectedDate);
         const nextHistory = stockHistory.find((entry) => getStockHistoryDate(entry) > selectedDate);
+        const openingSource = priorHistory.length
+          ? "priorHistory"
+          : dayHistory.length
+            ? "dayHistory"
+            : nextHistory
+              ? "nextHistory"
+              : "currentStock";
         const opening = priorHistory.length
           ? toNumber(priorHistory[priorHistory.length - 1].newStock ?? priorHistory[priorHistory.length - 1].afterStock?.quantity)
           : dayHistory.length
@@ -933,6 +972,27 @@ function DailyHistoryPage() {
             : nextHistory
               ? toNumber(nextHistory.oldStock ?? nextHistory.beforeStock?.quantity)
               : toNumber(stock.currentStock);
+
+        if (
+          String(getStockReferenceName(stock)).toLowerCase().includes("plywood") ||
+          String(getStockReferenceName(stock)).toLowerCase().includes("pinewood")
+        ) {
+          console.log("[DailyHistory] Opening Stock calculation:", {
+            id: stock._id,
+            name: getStockReferenceName(stock),
+            type: stock.type || stock.itemType,
+            location: getLocationName(stock.locationId || stock.location),
+            selectedDate,
+            currentStock: stock.currentStock,
+            openingSource,
+            opening,
+            stockHistoryCount: stockHistory.length,
+            priorHistoryCount: priorHistory.length,
+            dayHistoryCount: dayHistory.length,
+            hasNextHistory: Boolean(nextHistory),
+            stockHistory,
+          });
+        }
 
         const sumBy = (predicate) => dayHistory.reduce((sum, entry) => {
           if (!predicate(entry)) return sum;
