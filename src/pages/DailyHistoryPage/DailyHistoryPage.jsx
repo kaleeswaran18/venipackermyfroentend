@@ -401,7 +401,7 @@ function buildOpeningStockReportForDate({ openingStocks, stockTransfers, dateKey
             ? toNumber(dayHistory[0].oldStock ?? dayHistory[0].beforeStock?.quantity)
             : nextHistory
               ? toNumber(nextHistory.oldStock ?? nextHistory.beforeStock?.quantity)
-              : 0;
+              : toNumber(stock.currentStock);
 
         const sumBy = (predicate) => dayHistory.reduce((sum, entry) => {
           if (!predicate(entry)) return sum;
@@ -932,7 +932,7 @@ function DailyHistoryPage() {
             ? toNumber(dayHistory[0].oldStock ?? dayHistory[0].beforeStock?.quantity)
             : nextHistory
               ? toNumber(nextHistory.oldStock ?? nextHistory.beforeStock?.quantity)
-              : 0;
+              : toNumber(stock.currentStock);
 
         const sumBy = (predicate) => dayHistory.reduce((sum, entry) => {
           if (!predicate(entry)) return sum;
